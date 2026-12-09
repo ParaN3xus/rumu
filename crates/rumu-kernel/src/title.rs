@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use rumu_core::{
-    Content, ModelPick, Node, NodeBody, NodeId, Role, SessionId, SessionInfo, Titles, now,
+    Content, ModelPick, Node, NodeBody, NodeId, Role, SessionId, SessionInfo, TitleBy, Titles, now,
 };
 
 use crate::{Error, Kernel};
@@ -24,19 +24,20 @@ const LATEST_PROMPT_CHARS: usize = 500;
 
 impl Kernel {
     /// Generate a title for `session` in the background, replacing the
-    /// truncated one unless the title was changed meanwhile. Failures are
-    /// only logged.
+    /// truncated one unless the title was changed meanwhile or the user wrote
+    /// it. Failures are only logged.
     pub(crate) fn spawn_title(self: &Arc<Self>, session: SessionInfo) {
         let k = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = k.write_title(&session).await {
+            if let Err(e) = k.write_title(&session, false).await {
                 tracing::warn!(session = %session.id, error = %e, "title generation failed");
             }
         });
     }
 
     /// Generate `id`'s title anew from its main branch as it stands now; a
-    /// session with no prompt yet keeps its title.
+    /// session with no prompt yet keeps its title. Asked for by the user, so
+    /// it replaces a title they wrote themselves too.
     pub async fn retitle(&self, id: &SessionId) -> crate::Result<()> {
         if self.llm.titles() != Titles::Model {
             return Err(Error::NoTitleModel);
@@ -45,29 +46,32 @@ impl Kernel {
             .store
             .get_session(id)?
             .ok_or_else(|| Error::SessionNotFound(id.clone()))?;
-        self.write_title(&session).await
+        self.write_title(&session, true).await
     }
 
     /// Set `id`'s title by hand, on one line and cut to [`TITLE_CHARS`]. A
-    /// blank title leaves it alone.
+    /// blank title leaves it alone. Nothing automatic replaces it afterwards
+    /// short of [`Kernel::retitle`].
     pub fn set_title(&self, id: &SessionId, title: &str) -> crate::Result<()> {
         let title = one_line(title);
         let mut session = self
             .store
             .get_session(id)?
             .ok_or_else(|| Error::SessionNotFound(id.clone()))?;
-        if title.is_empty() || title == session.title {
+        if title.is_empty() || (title == session.title && session.title_by == TitleBy::User) {
             return Ok(());
         }
         session.title = title;
+        session.title_by = TitleBy::User;
         self.store.update_session(&session)?;
         self.push_session(session);
         Ok(())
     }
 
     /// Generate a title and set it on `session`, unless its title changed
-    /// while the model wrote it.
-    async fn write_title(&self, session: &SessionInfo) -> crate::Result<()> {
+    /// while the model wrote it or the user wrote it — `asked` is a title the
+    /// user asked for, which replaces either.
+    async fn write_title(&self, session: &SessionInfo, asked: bool) -> crate::Result<()> {
         let Some(context) = self.title_context(session)? else {
             return Ok(());
         };
@@ -77,8 +81,12 @@ impl Kernel {
         let Some(mut current) = self.store.get_session(&session.id)? else {
             return Ok(());
         };
-        if current.title == session.title && current.title != title {
+        if !asked && (current.title_by == TitleBy::User || current.title != session.title) {
+            return Ok(());
+        }
+        if current.title != title {
             current.title = title;
+            current.title_by = TitleBy::Model;
             self.store.update_session(&current)?;
             self.push_session(current);
         }

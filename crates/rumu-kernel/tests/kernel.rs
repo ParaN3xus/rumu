@@ -932,6 +932,40 @@ async fn a_hand_written_title_lands_as_given() {
     assert_eq!(kernel.list_sessions().unwrap().remove(0).title, "手写标题");
 }
 
+/// With [`Titles::Last`] every prompt retitles the session — but not one the
+/// user named: that title stays until they ask for a new one.
+#[tokio::test]
+async fn a_hand_written_title_survives_the_next_prompt() {
+    let (kernel, llm, session, b) =
+        setup(vec![], vec![LlmResponse::text("a"), LlmResponse::text("b")]).await;
+    *llm.titles.lock().unwrap() = rumu_core::Titles::Last;
+    run_turn(&kernel, &b, "first").await;
+    assert_eq!(kernel.list_sessions().unwrap().remove(0).title, "first");
+    kernel.set_title(&session, "手写标题").unwrap();
+    run_turn(&kernel, &b, "second").await;
+    assert_eq!(kernel.list_sessions().unwrap().remove(0).title, "手写标题");
+}
+
+/// Asking for a new title replaces even one written by hand.
+#[tokio::test]
+async fn retitle_replaces_a_hand_written_title() {
+    let (kernel, llm, session, b) = setup(
+        vec![],
+        vec![
+            LlmResponse::text("a"),
+            LlmResponse::text("b"),
+            LlmResponse::text("\"Greetings.\""),
+        ],
+    )
+    .await;
+    run_turn(&kernel, &b, "hello there").await;
+    run_turn(&kernel, &b, "what next").await;
+    kernel.set_title(&session, "手写标题").unwrap();
+    *llm.titles.lock().unwrap() = rumu_core::Titles::Model;
+    kernel.retitle(&session).await.unwrap();
+    assert_eq!(kernel.list_sessions().unwrap().remove(0).title, "Greetings");
+}
+
 #[tokio::test]
 async fn tool_calling_turn() {
     let plugin = Arc::new(plugin_with(

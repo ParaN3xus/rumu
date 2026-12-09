@@ -40,8 +40,8 @@ use rumu_core::kind;
 use rumu_core::{
     Branch, BranchId, BranchKind, BranchStatus, Content, Effect, Event, FilesReverted, Inbox, Node,
     NodeBody, NodeId, PathState, Plugin, Post, Runtime, SYSTEM_SOURCE, SessionId, SessionInfo,
-    SessionRoot, SessionStatus, TaskId, Titles, ToolCall, ToolSpec, TurnError, WorkspaceUse,
-    Workspaces, now, tool_schema,
+    SessionRoot, SessionStatus, TaskId, TitleBy, Titles, ToolCall, ToolSpec, TurnError,
+    WorkspaceUse, Workspaces, now, tool_schema,
 };
 use rumu_store::Store;
 use serde_json::{Value, json};
@@ -738,6 +738,7 @@ impl Kernel {
         let info = SessionInfo {
             id: session.clone(),
             title: String::new(),
+            title_by: TitleBy::Auto,
             main_branch: branch.id.clone(),
             created_at: at,
             updated_at: at,
@@ -1060,7 +1061,8 @@ impl Kernel {
         // The session title: a prompt truncated (the first, or each latest),
         // then maybe a generated one. Only the session's own conversation
         // line counts: a sub-agent's task is a User node too, but it belongs
-        // to the Agent branch and says nothing about the session.
+        // to the Agent branch and says nothing about the session. A title the
+        // user wrote is theirs: no prompt takes it back.
         if let (NodeBody::User { content }, BranchKind::Main) = (&body, &b.kind) {
             let mut session = self
                 .store
@@ -1070,10 +1072,12 @@ impl Kernel {
             let first = session.title.is_empty();
             let title: String = content.text.chars().take(TITLE_CHARS).collect();
             if (first || titles == Titles::Last)
+                && session.title_by != TitleBy::User
                 && !title.trim().is_empty()
                 && title != session.title
             {
                 session.title = title;
+                session.title_by = TitleBy::Auto;
                 session.updated_at = at;
                 self.store.update_session(&session)?;
                 if first && titles == Titles::Model {
@@ -1820,6 +1824,7 @@ impl Kernel {
         let info = SessionInfo {
             id: session.clone(),
             title: src.title.clone(),
+            title_by: src.title_by,
             main_branch: branch.id.clone(),
             created_at: at,
             updated_at: at,

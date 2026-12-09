@@ -1031,11 +1031,29 @@ pub enum BranchStatus {
     Done,
 }
 
+/// Who wrote a session's title.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TitleBy {
+    /// Cut from a prompt.
+    #[default]
+    Auto,
+    /// Written by the `title` role's model.
+    Model,
+    /// Written by the user: nothing automatic replaces it.
+    User,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
 pub struct SessionInfo {
     pub id: SessionId,
     pub title: String,
+    /// Who wrote `title`. A title the user wrote stays until they ask for a
+    /// new one; journals from before it was kept read `Auto`.
+    #[serde(default)]
+    pub title_by: TitleBy,
     /// The session's main line: the one branch the user talks to. Its head
     /// moves to an edit, a regenerate or another variant; the id stays.
     /// Journals from before it was one read their active branch here.

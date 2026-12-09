@@ -77,7 +77,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rumu_core::{
     Artifact, Branch, BranchId, BranchKind, BranchStatus, IoError, McpApp, Node, NodeBody, NodeId,
-    SessionId, SessionInfo, SessionStatus, TaskId, TaskInfo, Timestamp, TurnError,
+    SessionId, SessionInfo, SessionStatus, TaskId, TaskInfo, Timestamp, TitleBy, TurnError,
 };
 use rumu_search::{Found, SessionIndex};
 use serde::{Deserialize, Serialize};
@@ -118,6 +118,9 @@ enum Record {
     Meta {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+        /// Who wrote `title`; an absent field leaves it unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title_by: Option<TitleBy>,
         /// Older journals only: the main branch the user switched to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         active_branch: Option<BranchId>,
@@ -501,6 +504,7 @@ impl Store {
         }
         let rec = Record::Meta {
             title: Some(s.title.clone()),
+            title_by: Some(s.title_by),
             active_branch: None,
             project: Some(s.project.clone()),
             updated_at: Some(s.updated_at),
@@ -1131,12 +1135,16 @@ impl SessionState {
             Record::Session(info) => self.info = info,
             Record::Meta {
                 title,
+                title_by,
                 active_branch,
                 project,
                 updated_at,
             } => {
                 if let Some(v) = title {
                     self.info.title = v;
+                }
+                if let Some(v) = title_by {
+                    self.info.title_by = v;
                 }
                 if let Some(v) = active_branch {
                     self.info.main_branch = v;
@@ -1334,6 +1342,7 @@ mod tests {
         let session = SessionInfo {
             id: root.session.clone(),
             title: String::new(),
+            title_by: TitleBy::Auto,
             main_branch: branch.id.clone(),
             created_at: root.at,
             updated_at: root.at,
@@ -2121,6 +2130,7 @@ mod tests {
 
             let mut s = session.clone();
             s.title = "t1".into();
+            s.title_by = TitleBy::User;
             s.project = Some("proj-deck".into());
             store.update_session(&s).unwrap();
             // A sparse clock patch must not clear the project.
@@ -2135,6 +2145,7 @@ mod tests {
 
         let s = store.get_session(&sid).unwrap().unwrap();
         assert_eq!(s.title, "t1");
+        assert_eq!(s.title_by, TitleBy::User);
         assert_eq!(s.project.as_deref(), Some("proj-deck"));
 
         // An update may also clear it (persisted as an explicit null).

@@ -2,8 +2,14 @@
 import type { BranchId } from "./BranchId";
 import type { SessionId } from "./SessionId";
 import type { SessionStatus } from "./SessionStatus";
+import type { TitleBy } from "./TitleBy";
 
 export type SessionInfo = { id: SessionId, title: string, 
+/**
+ * Who wrote `title`. A title the user wrote stays until they ask for a
+ * new one; journals from before it was kept read `Auto`.
+ */
+title_by: TitleBy, 
 /**
  * The session's main line: the one branch the user talks to. Its head
  * moves to an edit, a regenerate or another variant; the id stays.

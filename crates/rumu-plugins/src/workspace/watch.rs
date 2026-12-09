@@ -751,6 +751,7 @@ mod tests {
         let info = SessionInfo {
             id: session.clone(),
             title: String::new(),
+            title_by: rumu_core::TitleBy::Auto,
             main_branch: branch.clone(),
             created_at: 0,
             updated_at: 0,
