@@ -186,6 +186,7 @@ export async function openSession(id: SessionId, opts: { history?: OpenHistory }
     viewAssistant(tree.session.assistant)
     replaceTree(tree)
     state.mainBranch = tree.session.main_branch
+    if (tree.state) state.pathState = tree.state
     // A new session already written keeps the project it was written for.
     if (!landingWritten.value) chooseLandingProject(tree.session.project ?? null)
     const history = opts.history ?? 'push'
@@ -193,7 +194,7 @@ export async function openSession(id: SessionId, opts: { history?: OpenHistory }
       state.page = null
       commitRoute(history)
     }
-    await loadPath(tree.session.main_branch)
+    if (!tree.state) await loadPath(tree.session.main_branch)
     markSeen()
     void refreshTasks(tree.session.id)
     return true

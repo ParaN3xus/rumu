@@ -148,6 +148,8 @@ export interface SessionTreeResult extends TurnCounts {
   variant_ends?: Record<NodeId, NodeId>
   /** See `state.lineEnd`. */
   end?: NodeId | null
+  /** The main line's path state, as `branch.path` (older servers send none). */
+  state?: PathState
 }
 
 /** `branch.window`: a stretch of a branch's path, as `session.tree` sends

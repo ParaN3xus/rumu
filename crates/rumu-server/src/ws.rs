@@ -1436,7 +1436,7 @@ which you can read, edit and `show`.",
         // `branch.window`. `branch.window` fetches what
         // comes before or after, and `branch.nodes` a sub-agent's own. `usage` totals every
         // model call of the session either way, and `agent_usage` each
-        // sub-agent's own.
+        // sub-agent's own; `state` is the main line's, as `branch.path`.
         "session.tree" => {
             let session: SessionId = str_param(p, "session")?.into();
             let tail = p.get("tail").and_then(Value::as_u64).map(|n| n as usize);
@@ -1468,6 +1468,9 @@ which you can read, edit and `show`.",
                 })?;
             let live = kernel.live_turns(&session.id)?;
             let queued = kernel.queued_prompts(&session.id)?;
+            // What `branch.path` gives for the main line, saving the opener a
+            // round trip.
+            let (_, path_state) = kernel.branch_path(&session.main_branch)?;
             Ok(json!({
                 "session": session,
                 "nodes": line.wire_nodes(),
@@ -1481,6 +1484,7 @@ which you can read, edit and `show`.",
                 "queued": queued,
                 "usage": usage,
                 "agent_usage": agent_usage,
+                "state": path_state,
             }))
         }
 
