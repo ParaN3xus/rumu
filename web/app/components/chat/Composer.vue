@@ -139,7 +139,7 @@ const commandArg = computed(() =>
 const btw = computed(() => command.value?.name === 'btw')
 
 /** The name being typed after a leading slash, if that is all the draft is. */
-const commandQuery = computed(() => /^[/／、]([\w-]*)$/.exec(draft.value)?.[1] ?? null)
+const commandQuery = computed(() => /^[/／]([\w-]*)$/.exec(draft.value)?.[1] ?? null)
 const writing = ref(false)
 const menuShut = ref(false)
 const menuAt = ref(0)
