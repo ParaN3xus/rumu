@@ -114,13 +114,14 @@ export const SWAP = {
   leaveToClass: 'opacity-0',
 }
 
-/** The side sheet beside the chat (an artifact, a sub-agent). At xl its grid
- *  column eases open and shut (app.vue); while it does, the sheet holds its
- *  final width — half of what the sidebar (280px) and the two 16px gaps
- *  leave, less its own 16px gutter — so its contents don't reflow: the
- *  growing column slides it in from the right edge, where the desk clips it.
- *  Below xl it is an overlay and rises like a dialog. */
-const SIDE_WIDTH = 'xl:min-w-[calc(50vw-172px)]'
+/** The side pane beside the conversation (an artifact, a sub-agent). At xl
+ *  its grid column eases open and shut (ChatView); while it does, the pane
+ *  holds its final width — half the chat's sheet, which is what the sidebar
+ *  (280px), the gap and the desk's gutter (16px each) leave — so its
+ *  contents don't reflow: the growing column slides it in from the right
+ *  edge, where the sheet clips it. Below xl it is an overlay and rises like
+ *  a dialog. */
+const SIDE_WIDTH = 'xl:min-w-[calc(50vw-156px)]'
 export const SIDE_SHEET = {
   enterActiveClass: `transition-[opacity,translate] duration-300 ease-soft xl:duration-350 xl:ease-out ${SIDE_WIDTH}`,
   enterFromClass: 'translate-y-3 opacity-0 xl:translate-y-0',
