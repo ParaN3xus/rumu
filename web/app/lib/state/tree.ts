@@ -48,17 +48,21 @@ export function replaceTree(tree: SessionTreeResult): void {
   }
 }
 
-/** How much of the main line a session opens on, and each step back loads
- *  (nodes; widened to start at a user message). */
+/** How much of the main line each step back loads (nodes; widened to
+ *  start at a user message). */
 const TAIL = 400
 
-/** The open session's tree: the main line's end (`TAIL` nodes; from node
- *  `from` on instead — where a reload left off) with the variants and side
- *  questions off it. What comes before or after comes as it is needed
+/** How much of it a session opens on: enough to fill the view, small
+ *  enough to arrive quickly over a slow link; the rest backfills. */
+const OPEN_TAIL = 100
+
+/** The open session's tree: the main line's end (`OPEN_TAIL` nodes; from
+ *  node `from` on instead — where a reload left off) with the variants and
+ *  side questions off it. What comes before or after comes as it is needed
  *  (`loadEarlier`, `loadLater`); sub-agents' nodes when one is opened
  *  (`ensureAgentNodes`). */
 export function fetchTree(session: SessionId, from?: NodeId): Promise<SessionTreeResult> {
-  return rumu.request<SessionTreeResult>('session.tree', { session, tail: TAIL, from })
+  return rumu.request<SessionTreeResult>('session.tree', { session, tail: OPEN_TAIL, from })
 }
 
 /** What a window of the open session's tree brought; what is loaded stays. */
