@@ -77,6 +77,11 @@ async fn main() -> Result<()> {
     };
     let browser_addr = SocketAddr::new(browser_host, addr.port());
     info!("Open http://{browser_addr}/#token={}", token.value());
+    // Without TCP_NODELAY a response's last short segment waits on the
+    // peer's delayed ACK (~40ms per request behind a local reverse proxy).
+    let listener = axum::serve::ListenerExt::tap_io(listener, |tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     axum::serve(listener, app).await?;
     Ok(())
 }

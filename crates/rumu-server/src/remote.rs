@@ -272,7 +272,8 @@ async fn connect(
     let url = ws_url(&url).ok_or("bad machine URL")?;
     let options = Options::default()
         .with_limits(crate::ws::WS_MESSAGE_LIMIT, crate::ws::WS_MESSAGE_LIMIT)
-        .with_balanced_compression();
+        .with_balanced_compression()
+        .with_no_delay();
     let connecting = WebSocket::connect(url).with_options(options).with_request(
         HttpRequest::builder().header(header::AUTHORIZATION, format!("Bearer {token}")),
     );
