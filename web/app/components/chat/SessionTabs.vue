@@ -3,9 +3,10 @@
 // screens only (below lg the header keeps the title and the sidebar is a
 // drawer). Each tab carries its session's dot and title; the one in view is
 // a raised block, like the sidebar's current row, inside a strip with a
-// gutter: flush tabs read the tinted one as the sheet's own colour. A middle
-// click or × closes a tab, a right click opens its menu,
-// and + starts a new session. Alt+1…9 picks a tab, Alt+W closes the one in
+// gutter: flush tabs read the tinted one as the sheet's own colour. The
+// preview tab (a session only looked at) has its title in italics; a double
+// click keeps it. A middle click or × closes a tab, a right click opens its
+// menu, and + starts a new session. Alt+1…9 picks a tab, Alt+W closes the one in
 // view.
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { t } from '../../i18n'
@@ -15,6 +16,7 @@ import {
   closeTab,
   goHome,
   isUnseen,
+  keepTab,
   markUnread,
   openSession,
   state,
@@ -75,12 +77,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             :title="s.title || t('common.untitled')"
             :aria-current="s.id === current ? 'page' : undefined"
             @click="s.id !== current && openSession(s.id)"
+            @dblclick="keepTab(s.id)"
             @auxclick.prevent="$event.button === 1 && closeTab(s.id)"
             @mousedown.middle.prevent
             @contextmenu.prevent="toggle"
           >
             <SessionDot :session="s" />
-            <span class="min-w-0 flex-1 truncate">{{ s.title || t('common.untitled') }}</span>
+            <span class="min-w-0 flex-1 truncate" :class="s.id === tabs.preview && 'italic'">{{
+              s.title || t('common.untitled')
+            }}</span>
             <button
               type="button"
               class="icon-btn size-5 flex-none"
@@ -109,12 +114,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <button type="button" role="menuitem" class="menu-item" @click="(close(), closeOtherTabs(s.id))">
             {{ t('chat.tabs.closeOthers') }}
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            class="menu-item"
-            @click="(close(), closeSettledTabs(sessions))"
-          >
+          <button type="button" role="menuitem" class="menu-item" @click="(close(), closeSettledTabs())">
             {{ t('chat.tabs.closeSettled') }}
           </button>
         </template>

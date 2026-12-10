@@ -137,6 +137,7 @@ export {
   closeTab,
   closeOtherTabs,
   closeSettledTabs,
+  keepTab,
   refreshAssistants,
   refreshTasks,
   sendPrompt,

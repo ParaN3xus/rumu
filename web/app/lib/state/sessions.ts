@@ -26,11 +26,11 @@ import type { FileRef } from '../generated/FileRef'
 import type { RevertFile } from '../generated/RevertFile'
 import type { RevertPlan } from '../generated/RevertPlan'
 import { activeDraft, dropDraft, landingWritten, pruneDrafts, storedAttachment } from './drafts'
-import { locate, machines, multiMachine, switchMachine } from '../machines'
+import { allSessions, locate, machines, multiMachine, switchMachine } from '../machines'
 import { typedText } from '../attachments'
 import { currentPick, models } from './models'
 import { isUnseen, sessionStatus } from './derived'
-import { addTab, dropTab, pruneTabs, tabStates, tabs } from './tabs'
+import { addTab, dropTab, keepTab, pruneTabs, tabStates, tabs, trimTabs } from './tabs'
 import { state } from './state'
 import { fetchTree, findAgentChild, goToEnd, loadPath, moveHead, replaceTree } from './tree'
 import { takePlace } from './scrollPlace'
@@ -158,7 +158,12 @@ export function watchSession(id: SessionId | null): void {
   rumu.request('session.watch', { session: id }).catch(() => {})
 }
 
-export async function openSession(id: SessionId, opts: { history?: OpenHistory } = {}): Promise<boolean> {
+/** Open session `id`, in the preview tab unless `keep` (one started,
+ *  forked, or opened on purpose to keep). */
+export async function openSession(
+  id: SessionId,
+  opts: { history?: OpenHistory; keep?: boolean } = {},
+): Promise<boolean> {
   const seq = ++openSeq
   // On another machine: show that one first (its connection comes up and
   // the store re-reads its lists), then open the session there.
@@ -179,7 +184,8 @@ export async function openSession(id: SessionId, opts: { history?: OpenHistory }
       // An address being followed names the view itself.
       enterTab(tree.session.id, opts.history === 'none')
     }
-    addTab(tree.session.id, state.sessionId)
+    addTab(tree.session.id, state.sessionId, !!opts.keep)
+    trimTabs(settledTab(tree.session.id))
     keptUnread = null
     state.sessionId = tree.session.id
     noteOpened(tree.session.id)
@@ -262,20 +268,28 @@ export function closeTab(id: SessionId): void {
 
 /** Close every tab but `id`'s, opening it. */
 export function closeOtherTabs(id: SessionId): void {
-  tabs.ids = [id]
+  for (const other of tabs.ids.filter((x) => x !== id)) dropTab(other)
   if (id !== state.sessionId) void openSession(id)
 }
 
-/** Close the tabs of the sessions nothing is left to do in: idle and seen,
- *  the one in view aside. */
-export function closeSettledTabs(sessions: SessionInfo[]): void {
+/** Whether a tab may close without being missed: its session has nothing
+ *  left to do (idle and seen) and is not `open`, the one in view. */
+function settledTab(open: SessionId | null): (id: SessionId) => boolean {
   const settled = new Set(
-    sessions
-      .filter((s) => sessionStatus(s) === 'idle' && !isUnseen(s) && s.id !== state.sessionId)
+    allSessions(state.sessions)
+      .filter((s) => sessionStatus(s) === 'idle' && !isUnseen(s) && s.id !== open)
       .map((s) => s.id),
   )
-  tabs.ids = tabs.ids.filter((id) => !settled.has(id))
+  return (id) => settled.has(id)
 }
+
+/** Close the tabs of the sessions nothing is left to do in. */
+export function closeSettledTabs(): void {
+  const settled = settledTab(state.sessionId)
+  for (const id of tabs.ids.filter(settled)) dropTab(id)
+}
+
+export { keepTab }
 
 /** Back to the landing page by intent (the wordmark was clicked), keeping the
  * history entry so Back returns to the session that was open. The composer is
@@ -408,7 +422,7 @@ export async function newSession(): Promise<boolean> {
     const i = state.sessions.findIndex((s) => s.id === res.session.id)
     if (i >= 0) state.sessions[i] = res.session
     else state.sessions.push(res.session)
-    return await openSession(res.session.id)
+    return await openSession(res.session.id, { keep: true })
   } catch (err) {
     toast('error', t('errors.newSession'), (err as Error).message)
     return false
@@ -434,7 +448,7 @@ export async function forkSession(node: NodeId): Promise<void> {
       session: state.session?.id,
       node,
     })
-    await openSession(res.session.id)
+    await openSession(res.session.id, { keep: true })
   } catch (err) {
     toast('error', t('errors.forkSession'), (err as Error).message)
   }
@@ -530,6 +544,8 @@ export async function sendPrompt(
   }
   const branch = to ?? state.mainBranch
   if (!branch) return false
+  // writing in a session keeps its tab
+  if (state.sessionId) keepTab(state.sessionId)
   // a prompt lands at the end: show it
   if (branch === state.mainBranch && state.lineEnd) await goToEnd()
   state.busy[branch] = true

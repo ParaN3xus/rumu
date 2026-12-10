@@ -104,8 +104,12 @@ function navTone(name: Page | null): string[] {
   ]
 }
 
-function pickSession(id: string): void {
-  openSession(id)
+/** Open a session from its row: to look at it (the preview tab), or to
+ *  keep with a middle or Ctrl/⌘ click, or by picking it again while it is
+ *  in view. */
+function pickSession(id: string, e: MouseEvent): void {
+  const again = id === state.sessionId && !state.page
+  openSession(id, { keep: again || e.button === 1 || e.ctrlKey || e.metaKey })
   layout.sidebarOpen = false
 }
 
@@ -859,7 +863,9 @@ const otherLocale = computed<Locale>(
                 v-else
                 class="flex min-w-0 flex-1 flex-col py-2 pr-2.5 pl-2 text-left outline-none pointer-coarse:pr-10"
                 :aria-current="row.s.id === state.sessionId && !state.page ? 'page' : undefined"
-                @click="pickSession(row.s.id)"
+                @click="pickSession(row.s.id, $event)"
+                @auxclick="$event.button === 1 && pickSession(row.s.id, $event)"
+                @mousedown.middle.prevent
               >
                 <span class="flex w-full min-w-0 items-center gap-2">
                   <!-- the dot's column, under the group's chevron: titles line up
