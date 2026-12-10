@@ -20,11 +20,24 @@ export function relTime(ms: number, now = Date.now()): string {
   const d = Math.round(h / 24)
   if (d < 14) return t('common.time.daysAgo', { n: d })
   const at = new Date(ms)
-  return at.toLocaleDateString(locale.value, {
-    month: 'short',
-    day: 'numeric',
-    year: at.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric',
-  })
+  return dateFormat(at.getFullYear() !== new Date(now).getFullYear()).format(at)
+}
+
+/** `toLocaleDateString` with options builds a formatter on every call,
+ *  which a list of hundreds of sessions feels; these are kept. */
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+function dateFormat(withYear: boolean): Intl.DateTimeFormat {
+  const key = `${locale.value}|${withYear}`
+  let f = dateFormats.get(key)
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale.value, {
+      month: 'short',
+      day: 'numeric',
+      year: withYear ? 'numeric' : undefined,
+    })
+    dateFormats.set(key, f)
+  }
+  return f
 }
 
 /** The frozen text of a content payload (the model-facing projection). */

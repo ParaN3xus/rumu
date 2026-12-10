@@ -177,8 +177,6 @@ interface SessionRow {
   s: SessionInfo
   /** Compact relative time, shown at the row's end. */
   ago: string
-  /** The full time, in the row's menu. */
-  last: string
 }
 
 /** One group of the tree: a project, an assistant's sessions in none, or
@@ -239,7 +237,7 @@ const PEEK = 5
 type GroupInit = Omit<Group, 'key' | 'sessions' | 'activity' | 'draft'>
 
 function toRow(s: SessionInfo): SessionRow {
-  return { s, ago: relTime(s.touched_at, now.value), last: lastActive(s) }
+  return { s, ago: relTime(s.touched_at, now.value) }
 }
 
 /** Does the session need the user: a decision waiting on them, a turn that
@@ -920,7 +918,7 @@ const otherLocale = computed<Locale>(
                     <!-- stage one: last activity + the action list -->
                     <template v-if="pendingDelete !== row.s.id">
                       <p class="px-2.5 pt-1.5 pb-1 text-micro text-ink-3">
-                        {{ t('chat.sidebar.lastActive', { at: row.last }) }}
+                        {{ t('chat.sidebar.lastActive', { at: lastActive(row.s) }) }}
                       </p>
                       <div class="mx-1 mb-1 h-px bg-line-soft/70" />
                       <button
