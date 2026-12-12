@@ -164,9 +164,8 @@ sliders, progress bars; `button.primary`; classes `card`, `row`, `grid`, `stat` 
 number, `muted`), so add only the layout you need and use the app's colors as CSS variables \
 (`--ink`, `--ink-2`, `--ink-3`, `--line`, `--surface`, `--surface-2`, `--brand`; series colors \
 `--c1`…`--c6`); Chart.js charts take them by default. Both a widget and a `show`n HTML page run \
-sandboxed: scripts and styles may load from \
-cdn.jsdelivr.net, cdnjs.cloudflare.com and unpkg.com, nothing else from the network (inline \
-images); `rumu.prompt(text)` puts text in the user's message box for them to send.\n\n\
+sandboxed, as a page of no origin: anything may load over https (scripts, styles, images, media, \
+`fetch` where CORS allows any origin), nothing over http; `rumu.prompt(text)` puts text in the user's message box for them to send.\n\n\
 `@rumu` holds rumu's own data as paths (no bash): `list @rumu:/` shows what is there, and \
 `list` on any of its paths says what it holds, what may be written and what asks the user, and \
 the actions `invoke` runs on it. Its cards (`@rumu:/cards/<mount>/<path>`) are your memory: \
@@ -368,7 +367,7 @@ the output."
             ToolSpec {
                 name: "show".into(),
                 description: "Show a file to the user as an artifact: a snapshot rendered \
-beside the chat by its extension (`.html` runs sandboxed, network only to script CDNs; `.md`, `.svg`; images, \
+beside the chat by its extension (`.html` runs sandboxed, its network https only; `.md`, `.svg`; images, \
 audio, video and PDF display or play; other text as highlighted code; anything else as a \
 download). Same `path` addressing as `read`; not on `@rumu`. Showing the same path again adds a \
 version."

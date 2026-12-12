@@ -6,7 +6,7 @@
 //
 // Every model-written page runs here the same way, a widget or a `show`n
 // file in the artifact panel: in an opaque-origin frame, so it reaches
-// nothing of rumu's, its network the script CDNs alone. A small bridge in
+// nothing of rumu's, its network anything over https. A small bridge in
 // the page reports its height, takes the app's colors, and offers
 // `rumu.prompt(text)`, which puts text in the composer for the user to send.
 
@@ -77,10 +77,13 @@ function theme(): Theme {
   }
 }
 
-const CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com'
+// Anything over https: the model that wrote the page can already reach the
+// network by running a command, so what protects rumu is the frame's opaque
+// origin, not this. Plain http stays out, and with it the hosts only the
+// browser's side can reach (its localhost, its LAN).
 const PAGE_CSP =
-  `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDNS}; ` +
-  `style-src 'unsafe-inline' ${CDNS}; font-src data: ${CDNS}; img-src data: blob:; media-src data: blob:`
+  `default-src https: data: blob:; script-src https: blob: 'unsafe-inline' 'unsafe-eval'; ` +
+  `style-src https: 'unsafe-inline'; connect-src https: wss: data: blob:`
 
 /** Runs in the frame before the page's own markup: the height, the theme,
  *  `rumu.prompt`, a slider's fill (widget.css), and Chart.js in the app's

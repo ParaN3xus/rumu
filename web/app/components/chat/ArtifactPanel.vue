@@ -3,7 +3,7 @@
 // It shows one snapshot, steps through the versions of its file on the path,
 // and flips between the rendered file and its source. A page runs the way a
 // reply's widget does (lib/widgets.ts): an opaque-origin frame, its network
-// the script CDNs alone; an SVG renders as an image, which runs no
+// anything over https; an SVG renders as an image, which runs no
 // script at all. Images, audio, video and PDFs load straight from their blob;
 // any other file only offers a download.
 import { computed, ref, watch } from 'vue'
