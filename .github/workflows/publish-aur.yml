@@ -108,8 +108,10 @@ jobs:
           arch=('x86_64' 'aarch64')
           url="https://github.com/${GITHUB_REPOSITORY}"
           license=('MIT' 'Apache-2.0')
+          depends=('glibc' 'libgcc')
           provides=('rumu')
           conflicts=('rumu')
+          options=('!debug')
           install=rumu.install
           source=('rumu.service')
           sha256sums=('${sha_service}')
@@ -137,8 +139,11 @@ jobs:
           	arch = aarch64
           	license = MIT
           	license = Apache-2.0
+          	depends = glibc
+          	depends = libgcc
           	provides = rumu
           	conflicts = rumu
+          	options = !debug
           	source = rumu.service
           	sha256sums = ${sha_service}
           	source_x86_64 = ${PKGNAME}-${pkgver}-x86_64.tar.gz::${base_url}/rumu-${VERSION}-x86_64-unknown-linux-gnu.tar.gz
