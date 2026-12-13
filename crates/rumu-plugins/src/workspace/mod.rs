@@ -219,10 +219,10 @@ fn current_uid() -> Option<u32> {
 }
 
 /// Create and validate the ControlPath socket directory. `None` means
-/// multiplexing is skipped: the directory could not be created, or it already
-/// exists and is not private to the current user (owned by someone else, or
-/// group/other accessible — a socket there could be planted). Always `None`
-/// off Unix.
+/// multiplexing is skipped: the path is too long for a socket in it, the
+/// directory could not be created, or it already exists and is not private to
+/// the current user (owned by someone else, or group/other accessible — a
+/// socket there could be planted). Always `None` off Unix.
 pub(crate) fn usable_ctl_dir(dir: &Path) -> Option<PathBuf> {
     static WARNED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
     let warn_skip = |why: String| -> Option<PathBuf> {
@@ -234,6 +234,14 @@ pub(crate) fn usable_ctl_dir(dir: &Path) -> Option<PathBuf> {
     #[cfg(unix)]
     let usable = {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        // ssh first binds the master to `<ControlPath>.<16 random chars>`: if
+        // that does not fit a socket address (104 bytes on macOS, 108 on
+        // Linux), every ssh call fails instead of going unmultiplexed.
+        let mut bound = backend::ctl_path(dir, "").into_os_string();
+        bound.push(".0123456789abcdef");
+        if std::os::unix::net::SocketAddr::from_pathname(&bound).is_err() {
+            return warn_skip("ssh control dir path is too long".into());
+        }
         // symlink_metadata: a symlink planted here is not a directory we own.
         match std::fs::symlink_metadata(dir) {
             Ok(meta) => {
@@ -297,9 +305,11 @@ impl Plugin for WorkspacePlugin {
 #[cfg(all(test, unix))]
 mod ctl_tests {
     use super::usable_ctl_dir;
+    use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
 
     #[test]
-    fn ctl_dir_is_created_private_and_refuses_loose_dirs() {
+    fn ctl_dir_is_created_private_and_refuses_loose_or_long_dirs() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("rumu-ctl-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -307,5 +317,20 @@ mod ctl_tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(usable_ctl_dir(&dir), None, "group/other accessible");
         let _ = std::fs::remove_dir_all(&dir);
+
+        // The longest directory accepted really holds the socket ssh binds
+        // (`<16 hex>.<16 random chars>`); a byte longer and it would not.
+        let base = std::env::temp_dir().join(format!("c{}", std::process::id()));
+        let sized = |len: usize| PathBuf::from(format!("{:x<len$}", base.display()));
+        let socket = format!("{:016x}.{:016x}", 0, 0);
+        let fits = (0..200).rev().find_map(|len| usable_ctl_dir(&sized(len)));
+        let fits = fits.expect("a short directory is usable");
+        UnixListener::bind(fits.join(&socket)).expect("the socket fits");
+        let _ = std::fs::remove_dir_all(&fits);
+        let long = sized(fits.as_os_str().len() + 1);
+        assert!(!long.exists(), "a refused directory is not created");
+        std::fs::create_dir(&long).unwrap();
+        assert!(UnixListener::bind(long.join(&socket)).is_err());
+        let _ = std::fs::remove_dir(&long);
     }
 }

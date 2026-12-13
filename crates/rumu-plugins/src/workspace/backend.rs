@@ -483,21 +483,13 @@ pub(crate) fn ssh_args(host: &str, ctl: Option<&Path>) -> Vec<String> {
     args
 }
 
-/// A short, filesystem-safe ControlPath socket name for an ssh target.
+/// The ControlPath socket for an ssh target: 16 hex digits of the host's
+/// hash, so the path's length never depends on the host (`usable_ctl_dir`
+/// budgets for exactly this name).
 pub(crate) fn ctl_path(dir: &Path, host: &str) -> PathBuf {
-    let sanitized: String = host
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
     let mut hasher = DefaultHasher::new();
     host.hash(&mut hasher);
-    dir.join(format!("{sanitized}-{:016x}.sock", hasher.finish()))
+    dir.join(format!("{:016x}", hasher.finish()))
 }
 
 /// Exit status the remote read/list commands use for "no such path", so a
@@ -896,18 +888,9 @@ mod tests {
         let c = ctl_path(dir, "deploy@prod.example.org");
         assert_eq!(a, b, "stable per host");
         assert_ne!(a, c, "different hosts differ");
-        assert!(
-            a.to_string_lossy().len() < 100,
-            "under the socket path limit"
-        );
-        assert!(
-            a.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_')),
-            "filesystem-safe: {}",
-            a.display()
-        );
+        let long = ctl_path(dir, &"h".repeat(200));
+        for path in [&a, &long] {
+            assert_eq!(path.file_name().unwrap().len(), 16, "{}", path.display());
+        }
     }
 }
