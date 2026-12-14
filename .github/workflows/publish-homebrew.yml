@@ -100,13 +100,13 @@ jobs:
             end
 
             service do
-              # Through the user's login shell, so the agent's bash tool sees the
-              # same PATH as a terminal rather than launchd's minimal one.
-              run ["/bin/sh", "-c", "exec \"\${SHELL:-/bin/sh}\" -lc 'exec #{opt_bin}/rumu'"]
+              run [opt_bin/"rumu"]
               keep_alive true
               working_dir Dir.home
               process_type :interactive
-              environment_variables PATH: std_service_path_env
+              # rumu takes the login shell's environment (PATH and all), not
+              # launchd's minimal one, for the tools it runs.
+              environment_variables PATH: std_service_path_env, RUMU_LOGIN_SHELL_ENV: "1"
               log_path var/"log/rumu.log"
               error_log_path var/"log/rumu.log"
             end
