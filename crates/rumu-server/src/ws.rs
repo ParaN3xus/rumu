@@ -41,7 +41,7 @@ pub(crate) const WS_MESSAGE_LIMIT: usize = 64 << 20;
 
 /// The upload body limit: the largest ingest accepts, plus headroom for
 /// encoding overhead. Anything larger is axum's own 413.
-const BLOB_BODY_LIMIT: usize = rumu_blob::MAX_INPUT_BYTES + 64 * 1024;
+const BLOB_BODY_LIMIT: usize = rumu_blob::MAX_FILE_BYTES + 64 * 1024;
 
 /// A WebSocket request failure.
 #[derive(Debug, thiserror::Error)]
@@ -259,8 +259,8 @@ async fn ws_upgrade(State(state): State<AppState>, ws: IncomingUpgrade) -> Respo
 }
 
 /// `POST /blobs?name=<url-encoded file name>`: the raw request body is the
-/// file's bytes. An image is normalized once (orientation, size, format); a
-/// document is stored as it is. Either way the JSON
+/// file's bytes. An image is normalized once (orientation, size, format); any
+/// other file is stored as it is. Either way the JSON
 /// [`rumu_core::Attachment`] naming the stored blob comes back. A body the
 /// ingest refuses is a 400 naming why.
 async fn blob_upload(
@@ -437,9 +437,7 @@ async fn serve_media(
 fn blob_error(e: &rumu_blob::Error) -> Response {
     use rumu_blob::Error;
     let status = match e {
-        Error::Unsupported | Error::TooLarge { .. } | Error::Decode(_) | Error::NotText => {
-            StatusCode::BAD_REQUEST
-        }
+        Error::Unsupported | Error::TooLarge { .. } | Error::Decode(_) => StatusCode::BAD_REQUEST,
         Error::NotFound(_) => StatusCode::NOT_FOUND,
         Error::InvalidHash(_) => StatusCode::BAD_REQUEST,
         Error::Io(_) | Error::Encode(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -2136,9 +2134,9 @@ fn card_info(cards: &Cards, loaded: rumu_cards::cards::Loaded) -> rumu_cards::Ca
 /// A prompt's content from `prompt`'s params: `text` and `attachments`
 /// (optional stored-blob references, resolved server-side into full
 /// attachments — the wire is trusted for the hash and display name only; an
-/// unknown hash is a request error). Text may be empty when images ride
-/// along. Each image also becomes a file in the session's `@scratch`, the
-/// path its projected label names, so tools can work on it.
+/// unknown hash is a request error). Text may be empty when attachments ride
+/// along. Each one is also copied into the session's `@scratch`, at the path
+/// its projection names, so tools can work on it.
 fn prompt_content(state: &AppState, branch: &BranchId, p: &Value) -> Result<Content> {
     let mut attachments = Vec::new();
     for a in p

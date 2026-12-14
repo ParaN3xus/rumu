@@ -2,7 +2,7 @@
 import type { AttachmentKind } from "./AttachmentKind";
 
 /**
- * A reference to media in the blob store: a normalized image, or a document
+ * A reference to a blob in the blob store: a normalized image, or a file
  * kept whole.
  */
 export type Attachment = { 
@@ -15,19 +15,21 @@ kind: AttachmentKind,
  */
 hash: string, 
 /**
- * MIME type of the stored bytes (`image/png`, `text/markdown`).
+ * MIME type of the stored bytes (`image/png`); a file's is not looked
+ * into (`application/octet-stream`).
  */
 mime: string, 
 /**
- * Original file name, for display.
+ * Original file name: shown, and the name a file's `@scratch` copy
+ * keeps.
  */
 name?: string | null, 
 /**
- * Pixel size of an image; a document has none, so it is 0.
+ * Pixel size of an image; a file has none, so it is 0.
  */
 width: number, 
 /**
- * Pixel size of an image; a document has none, so it is 0.
+ * Pixel size of an image; a file has none, so it is 0.
  */
 height: number, 
 /**

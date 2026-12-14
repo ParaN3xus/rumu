@@ -50,10 +50,10 @@ use genai::resolver::{AuthData, Endpoint};
 use genai::{Client, ModelIden, ServiceTarget};
 use rumu_blob::Blobs;
 use rumu_core::{
-    ALIAS_PROVIDER, Attachment, AttachmentKind, CallStats, CompactSettings, Content,
-    DOCUMENT_TEXT_LIMIT, Effort, ModelAlias, ModelConfig, ModelInfo, ModelPick, Node, NodeBody,
-    Protocol, ProviderSettings, ReasoningBlock, Role, Roles, SCRATCH_WORKSPACE, Segment, Titles,
-    ToolCall, ToolSpec, Usage, document_label, image_label, split_model_ref,
+    ALIAS_PROVIDER, Attachment, AttachmentKind, CallStats, CompactSettings, Content, Effort,
+    ModelAlias, ModelConfig, ModelInfo, ModelPick, Node, NodeBody, Protocol, ProviderSettings,
+    ReasoningBlock, Role, Roles, SCRATCH_WORKSPACE, Segment, Titles, ToolCall, ToolSpec, Usage,
+    image_label, split_model_ref,
 };
 use rumu_kernel::{Budget, Delta, Llm, LlmError, LlmResponse, OnDelta};
 use serde_json::{Value, json};
@@ -648,8 +648,7 @@ impl Llm for GenaiLlm {
         let withheld = withholds_reasoning(to, &nodes[from..]);
         if let Some(blobs) = self.blobs.clone() {
             // Derive missing model copies off the executor; projecting then
-            // only reads them. A document is already stored the way the
-            // model reads it, so there is nothing to derive.
+            // only reads them. A file is not sent, so it has none.
             let images: Vec<Attachment> = nodes
                 .iter()
                 .filter(|n| projects(&n.body))
@@ -660,7 +659,7 @@ impl Llm for GenaiLlm {
                     _ => None,
                 })
                 .flat_map(|c| c.attachments.iter().cloned())
-                .filter(|a| a.kind != AttachmentKind::Document)
+                .filter(|a| a.kind != AttachmentKind::File)
                 .collect();
             let _ = tokio::task::spawn_blocking(move || {
                 for a in &images {
@@ -1051,11 +1050,10 @@ fn blocks_have_text(blocks: &[ReasoningBlock]) -> bool {
 ///   image as its `Image n:` label followed by a base64 image part (the
 ///   model's copy of its blob, [`Blobs::for_model`]; a blob that cannot be
 ///   read projects as the attachment's placeholder plus an "(image
-///   unavailable)" note instead of failing the request), and each document
-///   as its `Document n:` label followed by the document's own text (a blob
-///   that cannot be read projects as its placeholder plus an "(document
-///   unavailable)" note). Text-only content projects exactly as one text
-///   message;
+///   unavailable)" note instead of failing the request), and each file as
+///   one line of text naming its `@scratch` copy, after everything else: a
+///   file is not sent, the model reads it with its tools. Text-only content
+///   projects exactly as one text message;
 /// - Assistant → assistant text + tool calls, prefixed by its captured
 ///   thinking blocks so Anthropic can continue a tool-use loop (none before
 ///   the latest reasoning reset);
@@ -1329,73 +1327,58 @@ enum Piece {
 /// blob that cannot be read becomes `Image n: [image: name W×H] (image
 /// unavailable)` — a missing image must never fail the request.
 ///
-/// A document is not an image: it projects as text — its `Document n:` label
-/// and the document's own text. A document that cannot be read becomes
-/// `Document n: [document: name] (document unavailable)` — a missing
-/// document must never fail the request either.
+/// A file is not sent: it projects as a line of text ([`file_line`]) under
+/// the text it follows.
 fn pieces(content: &Content, load: &LoadImage, files: bool) -> Vec<Piece> {
     let mut out = Vec::new();
     for segment in content.segments() {
         match segment {
             Segment::Text(t) if !t.is_empty() => out.push(Piece::Text(t.to_owned())),
             Segment::Text(_) => {}
-            Segment::Attachment { n, attachment, .. } => match attachment.kind {
-                AttachmentKind::Document => {
-                    out.push(Piece::Text(document_piece(n, attachment, load, files)))
+            Segment::Image { n, attachment, .. } => match load(attachment) {
+                Some((mime, bytes)) => {
+                    let file = files.then(|| attachment.scratch_path());
+                    out.push(Piece::Text(image_label(n, file.as_deref())));
+                    out.push(Piece::Image {
+                        mime,
+                        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                        name: attachment.name.clone(),
+                    });
                 }
-                AttachmentKind::Image | AttachmentKind::Audio => match load(attachment) {
-                    Some((mime, bytes)) => {
-                        let file = files.then(|| attachment.scratch_path());
-                        out.push(Piece::Text(image_label(n, file.as_deref())));
-                        out.push(Piece::Image {
-                            mime,
-                            data: base64::engine::general_purpose::STANDARD.encode(bytes),
-                            name: attachment.name.clone(),
-                        });
-                    }
-                    None => out.push(Piece::Text(format!(
-                        "{} {} (image unavailable)",
-                        image_label(n, None),
-                        attachment.placeholder()
-                    ))),
-                },
+                None => out.push(Piece::Text(format!(
+                    "{} {} (image unavailable)",
+                    image_label(n, None),
+                    attachment.placeholder()
+                ))),
             },
+            Segment::File(attachment) => {
+                let line = file_line(attachment, files);
+                match out.last_mut() {
+                    Some(Piece::Text(text)) => {
+                        text.push('\n');
+                        text.push_str(&line);
+                    }
+                    _ => out.push(Piece::Text(line)),
+                }
+            }
         }
     }
     out
 }
 
-/// A document projects as its text: the `Document n:` label — naming the
-/// `@scratch` copy when `files` — and then the document's own text, cut at
-/// [`DOCUMENT_TEXT_LIMIT`]. The cut says so and names the file that holds
-/// the whole of it.
-fn document_piece(n: usize, attachment: &Attachment, load: &LoadImage, files: bool) -> String {
-    let Some((_, bytes)) = load(attachment) else {
-        return format!(
-            "{} {} (document unavailable)",
-            document_label(n, None),
-            attachment.placeholder()
-        );
-    };
-    let file = files.then(|| attachment.scratch_path());
-    let label = document_label(n, file.as_deref());
-    let text = String::from_utf8_lossy(&bytes);
-    if text.len() <= DOCUMENT_TEXT_LIMIT {
-        return format!("{label}\n{text}");
+/// What the model is told of a file: where its `@scratch` copy is (when
+/// `files`: a prompt's files are copied there on send) and how large, on one
+/// line — the copy keeps the file's own name, which the path ends with. The
+/// file itself is for the model's tools to read.
+fn file_line(attachment: &Attachment, files: bool) -> String {
+    if !files {
+        return attachment.placeholder();
     }
-    let mut end = DOCUMENT_TEXT_LIMIT;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let cut = match file.as_deref() {
-        Some(path) => format!(
-            "… [truncated: {end} of {} bytes shown; the whole document is at \
-             {SCRATCH_WORKSPACE}:{path}]",
-            text.len()
-        ),
-        None => format!("… [truncated: {end} of {} bytes shown]", text.len()),
-    };
-    format!("{label}\n{}\n{cut}", &text[..end])
+    format!(
+        "Attached file ({} bytes): {SCRATCH_WORKSPACE}:{}",
+        attachment.size,
+        attachment.scratch_path()
+    )
 }
 
 #[cfg(test)]
@@ -1756,22 +1739,6 @@ mod tests {
         (dir, blobs, attachments)
     }
 
-    /// A blob store holding `texts`, plus the document naming each stored
-    /// blob.
-    fn documents_with(texts: &[&str]) -> (tempfile::TempDir, Blobs, Vec<Attachment>) {
-        let dir = tempfile::tempdir().unwrap();
-        let blobs = Blobs::open(dir.path()).unwrap();
-        let attachments = texts
-            .iter()
-            .map(|&text| {
-                blobs
-                    .ingest_document(text.as_bytes(), Some("notes.md".into()))
-                    .unwrap()
-            })
-            .collect();
-        (dir, blobs, attachments)
-    }
-
     /// The parts of one message as a compact shape: text verbatim, images as
     /// their base64 payload, everything else as `?`.
     fn shape(parts: &[ContentPart]) -> Vec<String> {
@@ -1862,128 +1829,68 @@ mod tests {
     }
 
     #[test]
-    fn a_document_projects_as_its_text() {
-        let (_dir, blobs, atts) = documents_with(&["# Notes\n\nHello.\n"]);
-        let path = format!(".inbox/attachments/{}.md", &atts[0].hash[..12]);
-        let body = "# Notes\n\nHello.\n";
-
-        // A prompt's document is labelled with its `@scratch` copy, and
-        // follows its anchor.
+    fn a_file_projects_as_a_line_naming_its_copy() {
+        let file = Attachment {
+            kind: rumu_core::AttachmentKind::File,
+            hash: "f".repeat(64),
+            mime: "application/octet-stream".into(),
+            name: Some("Q3 report.pdf".into()),
+            width: 0,
+            height: 0,
+            size: 4096,
+        };
+        let line =
+            "Attached file (4096 bytes): @scratch:.inbox/attachments/ffffffffffff/Q3 report.pdf";
+        let user = |text: &str, atts: Vec<Attachment>| {
+            let nodes = vec![node(NodeBody::User {
+                content: rumu_core::Content::text(text).with_attachments(atts),
+            })];
+            // No blob store: a file is never read to project it.
+            shape(
+                project(ANTHROPIC, "SYSTEM", &[], &nodes, None).messages[0]
+                    .content
+                    .parts(),
+            )
+        };
+        // Under the text it follows, in the same part.
+        assert_eq!(
+            user("summarize", vec![file.clone()]),
+            [format!("text:{:?}", format!("summarize\n{line}"))]
+        );
+        // Alone, and one line a file.
+        assert_eq!(
+            user("", vec![file.clone(), file.clone()]),
+            [format!("text:{:?}", format!("{line}\n{line}"))]
+        );
+        // After the images, wherever it was attached.
+        let (_dir, blobs, mut atts) = blobs_with(&[b"aa"]);
+        atts.insert(0, file.clone());
         let nodes = vec![node(NodeBody::User {
-            content: rumu_core::Content::text("read [Document #1] please")
-                .with_attachments(atts.clone()),
+            content: rumu_core::Content::text("[Image #1]\nlook").with_attachments(atts),
         })];
         let parts = project(ANTHROPIC, "SYSTEM", &[], &nodes, Some(&blobs)).messages[0]
             .content
             .parts()
             .to_vec();
         assert_eq!(
-            shape(&parts),
-            [
-                "text:\"read \"",
-                &format!(
-                    "text:{:?}",
-                    format!("Document 1 (@scratch:{path}):\n{body}")
-                ),
-                "text:\" please\"",
-            ]
+            shape(&parts)[2],
+            format!("text:{:?}", format!("\nlook\n{line}"))
         );
 
-        // A tool result's document has no `@scratch` copy to name.
+        // A tool result's file has no `@scratch` copy to name.
         let nodes = vec![node(NodeBody::ToolResult {
             call_id: "c1".into(),
-            content: rumu_core::Content::text("read").with_attachments(atts),
+            content: rumu_core::Content::text("read").with_attachments([file]),
             is_error: false,
             invoke: None,
         })];
-        let m = &project(ANTHROPIC, "SYSTEM", &[], &nodes, Some(&blobs)).messages[0];
+        let m = &project(ANTHROPIC, "SYSTEM", &[], &nodes, None).messages[0];
         let ContentPart::Custom(c) = &m.content.parts()[0] else {
             panic!("not a custom part: {:?}", m.content.parts());
         };
         assert_eq!(
             c.data["content"],
-            json!([
-                { "type": "text", "text": "read" },
-                { "type": "text", "text": format!("Document 1:\n{body}") },
-            ])
-        );
-    }
-
-    #[test]
-    fn a_long_document_is_cut_and_says_where_the_whole_one_is() {
-        let long = "x".repeat(DOCUMENT_TEXT_LIMIT + 1_000);
-        let (_dir, blobs, atts) = documents_with(&[&long]);
-        let path = format!(".inbox/attachments/{}.md", &atts[0].hash[..12]);
-        let nodes = vec![node(NodeBody::User {
-            content: rumu_core::Content::text("[Document #1]").with_attachments(atts),
-        })];
-        let parts = project(ANTHROPIC, "SYSTEM", &[], &nodes, Some(&blobs)).messages[0]
-            .content
-            .parts()
-            .to_vec();
-        let ContentPart::Text(text) = &parts[0] else {
-            panic!("not a text part: {parts:?}");
-        };
-        assert!(
-            text.starts_with(&format!("Document 1 (@scratch:{path}):\n")),
-            "{text}"
-        );
-        assert!(
-            text.contains(&format!(
-                "… [truncated: {DOCUMENT_TEXT_LIMIT} of {} bytes shown; the whole document is at @scratch:{path}]",
-                long.len()
-            )),
-            "{text}"
-        );
-        assert_eq!(text.len(), text.trim_end().len(), "no trailing space");
-    }
-
-    #[test]
-    fn a_missing_document_projects_its_placeholder() {
-        let gone = Attachment {
-            kind: rumu_core::AttachmentKind::Document,
-            hash: "f".repeat(64),
-            mime: "text/markdown".into(),
-            name: Some("gone.md".into()),
-            width: 0,
-            height: 0,
-            size: 10,
-        };
-        let fallback = "Document 1: [document: gone.md] (document unavailable)";
-
-        // In a user message …
-        let nodes = vec![node(NodeBody::User {
-            content: rumu_core::Content::text("see [Document #1]").with_attachments([gone.clone()]),
-        })];
-        let parts = project(ANTHROPIC, "SYSTEM", &[], &nodes, None).messages[0]
-            .content
-            .parts()
-            .to_vec();
-        assert_eq!(
-            shape(&parts),
-            ["text:\"see \"", &format!("text:{fallback:?}")]
-        );
-
-        // … and in a tool result.
-        let nodes = vec![node(NodeBody::ToolResult {
-            call_id: "c1".into(),
-            content: rumu_core::Content::text("read").with_attachments([gone]),
-            is_error: false,
-            invoke: None,
-        })];
-        let parts = project(ANTHROPIC, "SYSTEM", &[], &nodes, None).messages[0]
-            .content
-            .parts()
-            .to_vec();
-        let ContentPart::Custom(c) = &parts[0] else {
-            panic!("not a custom part: {parts:?}");
-        };
-        assert_eq!(
-            c.data["content"],
-            json!([
-                { "type": "text", "text": "read" },
-                { "type": "text", "text": fallback },
-            ])
+            json!([{ "type": "text", "text": "read\n[file: Q3 report.pdf]" }])
         );
     }
 

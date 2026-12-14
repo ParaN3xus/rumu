@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use rumu_core::{
-    BranchId, CompactReason, Compaction, Content, ModelPick, Node, NodeBody, Role, SYSTEM_SOURCE,
-    compaction_of, truncate_middle, view_order,
+    AttachmentKind, BranchId, CompactReason, Compaction, Content, ModelPick, Node, NodeBody, Role,
+    SYSTEM_SOURCE, compaction_of, truncate_middle, view_order,
 };
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -45,9 +45,16 @@ fn text_tokens(text: &str) -> u64 {
     ascii.div_ceil(4) + other
 }
 
-/// What `node` adds to a projection, roughly.
+/// What `node` adds to a projection, roughly. A file is named to the model,
+/// not sent: only what it is shown costs.
 fn node_tokens(node: &Node) -> u64 {
-    let content = |c: &Content| text_tokens(&c.text) + c.attachments.len() as u64 * IMAGE_TOKENS;
+    let content = |c: &Content| {
+        let shown = c
+            .attachments
+            .iter()
+            .filter(|a| a.kind != AttachmentKind::File);
+        text_tokens(&c.text) + shown.count() as u64 * IMAGE_TOKENS
+    };
     match &node.body {
         NodeBody::User { content: c } | NodeBody::Note { content: c, .. } => content(c),
         NodeBody::ToolResult {

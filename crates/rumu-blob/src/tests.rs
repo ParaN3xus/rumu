@@ -50,57 +50,29 @@ fn png_round_trips_as_png() {
 }
 
 #[test]
-fn a_document_is_stored_as_it_is() {
-    let dir = temp_dir("document");
+fn a_file_is_stored_as_it_is() {
+    let dir = temp_dir("file");
     let blobs = Blobs::open(&dir).unwrap();
-    let text = "# Notes\n\nHello.\n";
-    let a = blobs
-        .ingest_document(text.as_bytes(), Some("notes.md".into()))
-        .unwrap();
-    assert_eq!(a.kind, rumu_core::AttachmentKind::Document);
-    assert_eq!(a.mime, "text/markdown");
-    assert_eq!(a.name.as_deref(), Some("notes.md"));
+    // Any bytes: text or not.
+    let bytes = b"%PDF-1.7\n\x00\xff binary";
+    let a = blobs.ingest_file(bytes, Some("paper.pdf".into())).unwrap();
+    assert_eq!(a.kind, rumu_core::AttachmentKind::File);
+    assert_eq!(a.name.as_deref(), Some("paper.pdf"));
     assert_eq!((a.width, a.height), (0, 0));
-    assert_eq!(a.size, text.len() as u64);
+    assert_eq!(a.size, bytes.len() as u64);
     // The bytes are the ones that were sent, byte for byte.
-    assert_eq!(blobs.get(&a.hash).unwrap(), text.as_bytes());
-    // The model reads the document as it is.
-    assert_eq!(
-        blobs.for_model(&a).unwrap(),
-        ("text/markdown".to_owned(), text.as_bytes().to_vec())
-    );
+    assert_eq!(blobs.get(&a.hash).unwrap(), bytes);
     // A wire reference is rebuilt from the blob, keeping only the name.
-    assert_eq!(blobs.describe(&a.hash, Some("notes.md".into())).unwrap(), a);
-    // Without a name the type is plain text.
-    let plain = blobs.ingest_document(b"just text", None).unwrap();
-    assert_eq!(plain.mime, "text/plain");
-    assert_eq!(plain.name, None);
-    fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
-fn a_document_must_be_text_and_small_enough() {
-    let dir = temp_dir("document-reject");
-    let blobs = Blobs::open(&dir).unwrap();
-    // Binary bytes are not a document.
-    assert!(matches!(
-        blobs.ingest_document(b"\x00\x01\x02binary", None),
-        Err(Error::NotText)
-    ));
-    // Neither is valid UTF-8.
-    assert!(matches!(
-        blobs.ingest_document(&[0xff, 0xfe], None),
-        Err(Error::NotText)
-    ));
+    assert_eq!(
+        blobs.describe(&a.hash, Some("paper.pdf".into())).unwrap(),
+        a
+    );
     // Too large to keep.
-    let big = vec![b'a'; MAX_DOCUMENT_BYTES + 1];
+    let big = vec![b'a'; MAX_FILE_BYTES + 1];
     assert!(matches!(
-        blobs.ingest_document(&big, None),
+        blobs.ingest_file(&big, None),
         Err(Error::TooLarge { .. })
     ));
-    // A stored blob that is neither an image nor text describes as an error.
-    let hash = blobs.put(b"\x00binary").unwrap();
-    assert!(matches!(blobs.describe(&hash, None), Err(Error::NotText)));
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -157,23 +129,18 @@ fn an_upload_is_judged_by_its_bytes() {
     // An image goes in as an image, whatever it is called.
     let a = blobs.ingest(&png, Some("shot.txt".into())).unwrap();
     assert_eq!(a.kind, rumu_core::AttachmentKind::Image);
-    // Text goes in as a document, whatever it is called.
-    let d = blobs
-        .ingest(b"fn main() {}\n", Some("main.ts".into()))
-        .unwrap();
-    assert_eq!(d.kind, rumu_core::AttachmentKind::Document);
-    // Text that opens like an image header (a PNM's `P1`) is still text.
-    let d = blobs.ingest(b"P1 ships first\n", None).unwrap();
-    assert_eq!(d.kind, rumu_core::AttachmentKind::Document);
-    // An image ingest does not take says so, not "not text".
+    // Anything else goes in as a file: text, an image ingest does not take
+    // (a BMP header), any other binary.
     let mut bmp = b"BM".to_vec();
     bmp.resize(64, 0);
-    assert!(matches!(blobs.ingest(&bmp, None), Err(Error::Unsupported)));
-    // Any other binary is not a document.
-    assert!(matches!(
-        blobs.ingest(b"\x7fELF\x02\x01\x01\x00", None),
-        Err(Error::NotText)
-    ));
+    for bytes in [
+        b"fn main() {}\n".as_slice(),
+        &bmp,
+        b"\x7fELF\x02\x01\x01\x00",
+    ] {
+        let f = blobs.ingest(bytes, Some("main.ts".into())).unwrap();
+        assert_eq!(f.kind, rumu_core::AttachmentKind::File);
+    }
     fs::remove_dir_all(&dir).ok();
 }
 

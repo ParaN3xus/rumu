@@ -93,13 +93,12 @@ pub const SYSTEM_SOURCE: &str = "system";
 #[ts(export)]
 pub struct Content {
     /// Frozen at write time; with `attachments`, the ONLY thing the model
-    /// sees. An `[Image #N]` anchor marks where the N-th image sits, an
-    /// `[Document #N]` anchor where the N-th document sits (see
+    /// sees. An `[Image #N]` anchor marks where the N-th image sits (see
     /// [`Content::segments`]).
     pub text: String,
-    /// Images and documents, in the order they were attached. Each names a
-    /// blob in the content-addressed blob store: an image is normalized once
-    /// at ingest, a document is stored as it is, so its bytes (and so the
+    /// Images and files, in the order they were attached. Each names a blob
+    /// in the content-addressed blob store: an image is normalized once at
+    /// ingest, a file is stored as it is, so its bytes (and so the
     /// projection) never change afterwards.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
@@ -108,9 +107,9 @@ pub struct Content {
     pub data: Option<Tagged>,
 }
 
-/// What kind of media an [`Attachment`] holds. These are the primitives a
-/// model can consume directly; video is not one (it is frames, optionally
-/// with an audio track).
+/// What an [`Attachment`] holds: media a model can consume directly (video
+/// is not one: it is frames, optionally with an audio track), or a file it
+/// reads with its tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
@@ -119,14 +118,17 @@ pub enum AttachmentKind {
     Image,
     /// Nothing attaches audio yet, so it has no anchor of its own: when
     /// something does, give it one in [`Content::segments`] (and its mirror
-    /// in the web) — until then an audio attachment follows the text.
+    /// in the web) — until then it is placed as an image is.
     Audio,
-    /// A text document kept whole: its bytes are stored as they are and
-    /// projected to the model as its text.
-    Document,
+    /// Any other file, stored as it is. The model is not sent its bytes: it
+    /// is told where the file's copy sits in `@scratch` and reads it with
+    /// its tools. Records written before files were told apart from text
+    /// call it a document.
+    #[serde(alias = "document")]
+    File,
 }
 
-/// A reference to media in the blob store: a normalized image, or a document
+/// A reference to a blob in the blob store: a normalized image, or a file
 /// kept whole.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -136,14 +138,16 @@ pub struct Attachment {
     pub kind: AttachmentKind,
     /// Lowercase hex SHA-256 of the stored bytes; the blob's file name.
     pub hash: String,
-    /// MIME type of the stored bytes (`image/png`, `text/markdown`).
+    /// MIME type of the stored bytes (`image/png`); a file's is not looked
+    /// into (`application/octet-stream`).
     pub mime: String,
-    /// Original file name, for display.
+    /// Original file name: shown, and the name a file's `@scratch` copy
+    /// keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Pixel size of an image; a document has none, so it is 0.
+    /// Pixel size of an image; a file has none, so it is 0.
     pub width: u32,
-    /// Pixel size of an image; a document has none, so it is 0.
+    /// Pixel size of an image; a file has none, so it is 0.
     pub height: u32,
     /// Stored size in bytes.
     pub size: u64,
@@ -152,14 +156,14 @@ pub struct Attachment {
 impl Attachment {
     /// The stand-in text for readers that cannot show the media (transcripts,
     /// search, a blob gone missing): `[image: name 800×600]`, or
-    /// `[document: name]` for a document, which has no pixels.
+    /// `[file: name]` for a file, which has no pixels.
     pub fn placeholder(&self) -> String {
         match self.kind {
             AttachmentKind::Image => self.media_placeholder("image"),
             AttachmentKind::Audio => self.media_placeholder("audio"),
-            AttachmentKind::Document => match &self.name {
-                Some(name) => format!("[document: {name}]"),
-                None => "[document]".to_owned(),
+            AttachmentKind::File => match &self.name {
+                Some(name) => format!("[file: {name}]"),
+                None => "[file]".to_owned(),
             },
         }
     }
@@ -174,9 +178,47 @@ impl Attachment {
     }
 
     /// Where a prompt's attachment is copied inside the session's `@scratch`
-    /// so tools can work on it: `.inbox/attachments/<hash prefix>.<ext>`.
+    /// so tools can work on it: an image at
+    /// `.inbox/attachments/<hash prefix>.<ext>`, a file under its own name
+    /// at `.inbox/attachments/<hash prefix>/<name>` — the name says what it
+    /// is, and the directory keeps two files of one name apart.
     pub fn scratch_path(&self) -> String {
-        scratch_attachment(&self.hash, &self.mime)
+        if self.kind != AttachmentKind::File {
+            return scratch_attachment(&self.hash, &self.mime);
+        }
+        let stem = self.hash.get(..12).unwrap_or(&self.hash);
+        let name = scratch_file_name(self.name.as_deref().unwrap_or_default());
+        format!("{SCRATCH_INBOX}/attachments/{stem}/{name}")
+    }
+}
+
+/// The longest name a file keeps in `@scratch`, in bytes: under the 255 a
+/// file system takes.
+const FILE_NAME_LIMIT: usize = 200;
+
+/// The name an uploaded file keeps in `@scratch`: the last component of the
+/// name it came with, without control characters, so it stays one line and
+/// inside its directory, and with `_` for what Windows refuses in a name. A
+/// name too long keeps its end, where the extension is; one with nothing
+/// left is `file`.
+fn scratch_file_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let clean: String = last
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
+            c => c,
+        })
+        .collect();
+    let clean = clean.trim();
+    let mut start = clean.len().saturating_sub(FILE_NAME_LIMIT);
+    while !clean.is_char_boundary(start) {
+        start += 1;
+    }
+    match &clean[start..] {
+        "" | "." | ".." => "file".to_owned(),
+        name => name.to_owned(),
     }
 }
 
@@ -227,47 +269,6 @@ fn scratch_extension(mime: &str) -> &str {
     }
 }
 
-/// The MIME type of a document named `name`, from its extension. Anything
-/// unknown is plain text: a document is stored as it is, and its type only
-/// tells a reader how to show it.
-pub fn document_mime(name: &str) -> &'static str {
-    let ext = name
-        .rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty())
-        .map(|(_, ext)| ext.to_ascii_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "md" | "markdown" => "text/markdown",
-        "txt" | "log" | "text" => "text/plain",
-        "json" => "application/json",
-        "yaml" | "yml" => "application/yaml",
-        "toml" => "application/toml",
-        "xml" => "application/xml",
-        "csv" => "text/csv",
-        "tsv" => "text/tab-separated-values",
-        "html" | "htm" => "text/html",
-        "css" => "text/css",
-        "js" | "mjs" | "cjs" => "text/javascript",
-        "ts" | "tsx" => "text/typescript",
-        "py" => "text/x-python",
-        "rs" => "text/x-rust",
-        "sh" | "bash" => "text/x-shellscript",
-        "sql" => "application/sql",
-        "diff" | "patch" => "text/x-diff",
-        _ => "text/plain",
-    }
-}
-
-/// The in-text anchor of the `n`-th (1-based) image: `[Image #n]`.
-pub fn image_anchor(n: usize) -> String {
-    format!("[Image #{n}]")
-}
-
-/// The in-text anchor of the `n`-th (1-based) document: `[Document #n]`.
-pub fn document_anchor(n: usize) -> String {
-    format!("[Document #{n}]")
-}
-
 /// The label projected ahead of the `n`-th image, so the model can refer to
 /// it by name: `Image n:`, or `Image n (@scratch:<path>):` when the image
 /// is also a file there.
@@ -278,45 +279,19 @@ pub fn image_label(n: usize, file: Option<&str>) -> String {
     }
 }
 
-/// Largest document text projected to the model, in bytes (about 16k
-/// tokens). A document is read, not seen: a longer one would flood the
-/// context, so it is cut and the `@scratch` file its label names holds the
-/// whole of it. Changing it changes the projection of every session that
-/// holds a longer document, and so its prompt cache.
-pub const DOCUMENT_TEXT_LIMIT: usize = 64 << 10;
-
-/// The label projected ahead of the `n`-th document, so the model can refer
-/// to it by name: `Document n:`, or `Document n (@scratch:<path>):` when the
-/// document is also a file there.
-pub fn document_label(n: usize, file: Option<&str>) -> String {
-    match file {
-        Some(path) => format!("Document {n} ({SCRATCH_WORKSPACE}:{path}):"),
-        None => format!("Document {n}:"),
-    }
-}
-
 /// One piece of a [`Content`], in reading order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segment<'a> {
     Text(&'a str),
-    /// The `n`-th (1-based) attachment of its kind — the image number or the
-    /// document number, each counted on its own. `anchored` is false for one
-    /// whose anchor is missing from the text; those follow all of the text.
-    Attachment {
+    /// The `n`-th (1-based) image. `anchored` is false for one whose anchor
+    /// is missing from the text; those follow all of the text.
+    Image {
         n: usize,
         attachment: &'a Attachment,
         anchored: bool,
     },
-}
-
-/// Which of the attachment kinds an attachment is, as an index into the
-/// per-kind lists [`Content::segments`] keeps.
-fn kind_index(kind: AttachmentKind) -> usize {
-    match kind {
-        AttachmentKind::Image => 0,
-        AttachmentKind::Audio => 1,
-        AttachmentKind::Document => 2,
-    }
+    /// A file: it has no anchor, and follows the text and its images.
+    File(&'a Attachment),
 }
 
 impl Content {
@@ -336,67 +311,44 @@ impl Content {
 
     /// Split the content into text and attachments, in reading order: the
     /// first `[Image #N]` anchor of each image (1 ≤ N ≤ image count, no
-    /// leading zero) is replaced by that image, and the first `[Document #N]`
-    /// anchor of each document by that document — each kind is numbered on
-    /// its own. Repeated or out-of-range anchors stay text, and so does an
-    /// anchor of a kind the content has none of. Attachments without an
-    /// anchor follow the text, in order. This is the one placement rule —
-    /// the model projection, transcripts and the UI all follow it.
+    /// leading zero) is replaced by that image; repeated or out-of-range
+    /// anchors stay text. Images without an anchor follow the text, in
+    /// order, and the files follow those: a file is named to the model, not
+    /// shown, so where it sits says nothing. This is the one placement rule
+    /// — the model projection, transcripts and the UI all follow it.
     pub fn segments(&self) -> Vec<Segment<'_>> {
-        const IMAGE: &str = "[Image #";
-        const DOCUMENT: &str = "[Document #";
+        const OPEN: &str = "[Image #";
         let text = self.text.as_str();
-        // The attachments of each kind, in order: an anchor counts within
-        // its own kind.
-        let mut by_kind: Vec<Vec<usize>> = vec![Vec::new(); 3];
-        for (i, a) in self.attachments.iter().enumerate() {
-            by_kind[kind_index(a.kind)].push(i);
-        }
-        // The number an attachment carries: its place among its own kind.
-        let mut numbers = vec![0usize; self.attachments.len()];
-        for list in &by_kind {
-            for (k, &i) in list.iter().enumerate() {
-                numbers[i] = k + 1;
-            }
-        }
-        let mut placed = vec![false; self.attachments.len()];
+        let (files, images): (Vec<&Attachment>, Vec<&Attachment>) = self
+            .attachments
+            .iter()
+            .partition(|a| a.kind == AttachmentKind::File);
+        let mut placed = vec![false; images.len()];
         let mut out = Vec::new();
         let (mut last, mut scan) = (0, 0);
-        // One pass over the text: every anchor of either kind opens with `[`.
-        while let Some(off) = text[scan..].find('[') {
+        while let Some(off) = text[scan..].find(OPEN) {
             let at = scan + off;
-            let (kind, open) = if text[at..].starts_with(IMAGE) {
-                (AttachmentKind::Image, IMAGE)
-            } else if text[at..].starts_with(DOCUMENT) {
-                (AttachmentKind::Document, DOCUMENT)
-            } else {
-                scan = at + 1;
-                continue;
-            };
-            let digits = at + open.len();
+            let digits = at + OPEN.len();
             let len = text[digits..]
                 .bytes()
                 .take_while(u8::is_ascii_digit)
                 .count();
             let end = digits + len;
-            let list = &by_kind[kind_index(kind)];
             let n = (len > 0 && !text[digits..].starts_with('0') && text[end..].starts_with(']'))
                 .then(|| text[digits..end].parse::<usize>().ok())
                 .flatten()
-                .filter(|n| (1..=list.len()).contains(n) && !placed[list[n - 1]]);
+                .filter(|n| (1..=placed.len()).contains(n) && !placed[n - 1]);
             let Some(n) = n else {
-                // Not an anchor of this attachment: it stays text.
                 scan = at + 1;
                 continue;
             };
             if last < at {
                 out.push(Segment::Text(&text[last..at]));
             }
-            let index = list[n - 1];
-            placed[index] = true;
-            out.push(Segment::Attachment {
+            placed[n - 1] = true;
+            out.push(Segment::Image {
                 n,
-                attachment: &self.attachments[index],
+                attachment: images[n - 1],
                 anchored: true,
             });
             last = end + 1;
@@ -405,15 +357,16 @@ impl Content {
         if last < text.len() {
             out.push(Segment::Text(&text[last..]));
         }
-        for (i, attachment) in self.attachments.iter().enumerate() {
+        for (i, attachment) in images.into_iter().enumerate() {
             if !placed[i] {
-                out.push(Segment::Attachment {
-                    n: numbers[i],
+                out.push(Segment::Image {
+                    n: i + 1,
                     attachment,
                     anchored: false,
                 });
             }
         }
+        out.extend(files.into_iter().map(Segment::File));
         out
     }
 
@@ -427,12 +380,13 @@ impl Content {
         for segment in self.segments() {
             match segment {
                 Segment::Text(t) => out.push_str(t),
-                Segment::Attachment {
+                Segment::Image {
                     attachment,
-                    anchored,
+                    anchored: true,
                     ..
-                } => {
-                    if !anchored && !out.is_empty() && !out.ends_with('\n') {
+                } => out.push_str(&attachment.placeholder()),
+                Segment::Image { attachment, .. } | Segment::File(attachment) => {
+                    if !out.is_empty() && !out.ends_with('\n') {
                         out.push('\n');
                     }
                     out.push_str(&attachment.placeholder());
@@ -1223,11 +1177,11 @@ mod tests {
         }
     }
 
-    fn document(name: &str) -> Attachment {
+    fn file(name: &str) -> Attachment {
         Attachment {
-            kind: AttachmentKind::Document,
+            kind: AttachmentKind::File,
             hash: "1".repeat(64),
-            mime: "text/markdown".into(),
+            mime: "application/octet-stream".into(),
             name: Some(name.into()),
             width: 0,
             height: 0,
@@ -1246,9 +1200,10 @@ mod tests {
             .iter()
             .map(|s| match s {
                 Segment::Text(t) => (*t).to_owned(),
-                Segment::Attachment { n, anchored, .. } => {
+                Segment::Image { n, anchored, .. } => {
                     format!("<{n}{}>", if *anchored { "" } else { "…" })
                 }
+                Segment::File(a) => format!("<{}>", a.name.as_deref().unwrap_or_default()),
             })
             .collect()
     }
@@ -1286,74 +1241,77 @@ mod tests {
         assert_eq!(content("plain", &[]).rendered(), "plain");
     }
 
-    /// The attachments of a content as `(kind, number, anchored)`, in reading
-    /// order.
-    fn placed(c: &Content) -> Vec<(AttachmentKind, usize, bool)> {
-        c.segments()
-            .iter()
-            .filter_map(|s| match s {
-                Segment::Attachment {
-                    n,
-                    attachment,
-                    anchored,
-                } => Some((attachment.kind, *n, *anchored)),
-                Segment::Text(_) => None,
-            })
-            .collect()
-    }
-
     #[test]
-    fn each_kind_is_numbered_on_its_own() {
-        let c = Content::text("i [Image #1] d [Document #1] i [Image #2] d [Document #2]")
-            .with_attachments([image("a"), document("b"), image("c"), document("d")]);
-        assert_eq!(
-            placed(&c),
-            [
-                (AttachmentKind::Image, 1, true),
-                (AttachmentKind::Document, 1, true),
-                (AttachmentKind::Image, 2, true),
-                (AttachmentKind::Document, 2, true),
-            ]
-        );
-        // An anchor of a kind the content has none of stays text.
-        let c = Content::text("no [Document #1] here").with_attachments([image("a")]);
-        assert_eq!(placed(&c), [(AttachmentKind::Image, 1, false)]);
-        assert_eq!(c.rendered(), "no [Document #1] here\n[image: a 4×3]");
-        // A document anchored twice is placed once; the second anchor is text.
-        let c = Content::text("[Document #1] and [Document #1]").with_attachments([document("a")]);
-        assert_eq!(placed(&c), [(AttachmentKind::Document, 1, true)]);
-        assert_eq!(c.rendered(), "[document: a] and [Document #1]");
-    }
-
-    #[test]
-    fn documents_have_their_own_placeholder_and_label() {
-        let d = document("notes.md");
-        assert_eq!(d.placeholder(), "[document: notes.md]");
-        let mut unnamed = d.clone();
+    fn files_follow_the_text_and_count_in_no_anchor() {
+        // An anchor counts images alone, whatever is attached between them.
+        let c = Content::text("i [Image #2] then [Image #1]").with_attachments([
+            image("a"),
+            file("b.pdf"),
+            image("c"),
+        ]);
+        assert_eq!(shape(&c), "i <2> then <1><b.pdf>");
+        // A file comes after the images that have no anchor either.
+        let c = Content::text("look").with_attachments([file("b.pdf"), image("a")]);
+        assert_eq!(shape(&c), "look<1…><b.pdf>");
+        assert_eq!(c.rendered(), "look\n[image: a 4×3]\n[file: b.pdf]");
+        // What used to anchor a document is text now.
+        let c = Content::text("[Document #1] read it").with_attachments([file("b.pdf")]);
+        assert_eq!(shape(&c), "[Document #1] read it<b.pdf>");
+        let mut unnamed = file("b.pdf");
         unnamed.name = None;
-        assert_eq!(unnamed.placeholder(), "[document]");
-        assert_eq!(document_anchor(2), "[Document #2]");
-        assert_eq!(document_label(1, None), "Document 1:");
+        assert_eq!(unnamed.placeholder(), "[file]");
+    }
+
+    #[test]
+    fn a_document_of_an_older_record_is_a_file() {
+        let old = r#"{"kind":"document","hash":"ab","mime":"text/markdown","name":"n.md","width":0,"height":0,"size":3}"#;
+        let a: Attachment = serde_json::from_str(old).unwrap();
+        assert_eq!(a.kind, AttachmentKind::File);
+        assert_eq!(serde_json::to_value(&a).unwrap()["kind"], "file");
+    }
+
+    #[test]
+    fn a_file_keeps_its_name_in_scratch() {
+        let mut a = file("Q3 report (final).pdf");
+        a.hash = "abcdef0123456789".into();
+        let at = |a: &Attachment| a.scratch_path();
         assert_eq!(
-            document_label(1, Some(".inbox/attachments/abc.md")),
-            "Document 1 (@scratch:.inbox/attachments/abc.md):"
+            at(&a),
+            ".inbox/attachments/abcdef012345/Q3 report (final).pdf"
         );
+        // Only the last component, on one line: it cannot leave its directory.
+        a.name = Some("../../etc/pass\nwd".into());
+        assert_eq!(at(&a), ".inbox/attachments/abcdef012345/passwd");
+        a.name = Some("C:\\Users\\me\\笔记.docx".into());
+        assert_eq!(at(&a), ".inbox/attachments/abcdef012345/笔记.docx");
+        a.name = Some("what: \"a\"?.txt".into());
+        assert_eq!(at(&a), ".inbox/attachments/abcdef012345/what_ _a__.txt");
+        for empty in [None, Some(""), Some(".."), Some("a/"), Some(" \t")] {
+            a.name = empty.map(str::to_owned);
+            assert_eq!(at(&a), ".inbox/attachments/abcdef012345/file");
+        }
+        // A name too long keeps its end, cut between characters.
+        a.name = Some(format!("{}.tar.gz", "长".repeat(100)));
+        let path = at(&a);
+        let name = path.rsplit('/').next().unwrap();
+        assert!(name.len() <= 200 && name.ends_with("长.tar.gz"), "{name}");
     }
 
     #[test]
     fn scratch_paths_use_short_extensions() {
-        let mut a = document("notes.md");
+        let mut a = image("shot.png");
         a.hash = "abcdef0123456789".into();
-        assert_eq!(a.scratch_path(), ".inbox/attachments/abcdef012345.md");
-        a.mime = "text/plain".into();
-        assert_eq!(a.scratch_path(), ".inbox/attachments/abcdef012345.txt");
-        a.mime = "application/json".into();
-        assert_eq!(a.scratch_path(), ".inbox/attachments/abcdef012345.json");
-        // An unknown type keeps the subtype as it was.
-        a.mime = "image/png".into();
         assert_eq!(a.scratch_path(), ".inbox/attachments/abcdef012345.png");
-        // A type from elsewhere cannot leave the directory.
+        a.mime = "image/jpeg".into();
+        assert_eq!(a.scratch_path(), ".inbox/attachments/abcdef012345.jpg");
+        // A type from elsewhere (an MCP server) gets its short name, and
+        // cannot leave the directory.
         let at = |mime| scratch_attachment("abcdef0123456789", mime);
+        assert_eq!(at("text/markdown"), ".inbox/attachments/abcdef012345.md");
+        assert_eq!(
+            at("application/json"),
+            ".inbox/attachments/abcdef012345.json"
+        );
         assert_eq!(at("a/../../x"), ".inbox/attachments/abcdef012345.bin");
         assert_eq!(at("weird"), ".inbox/attachments/abcdef012345.bin");
         assert_eq!(
@@ -1364,32 +1322,5 @@ mod tests {
             at("image/svg+xml"),
             ".inbox/attachments/abcdef012345.svg+xml"
         );
-    }
-
-    #[test]
-    fn document_mime_follows_the_file_name() {
-        assert_eq!(document_mime("notes.md"), "text/markdown");
-        assert_eq!(document_mime("notes.MARKDOWN"), "text/markdown");
-        assert_eq!(document_mime("notes.txt"), "text/plain");
-        assert_eq!(document_mime("notes.log"), "text/plain");
-        assert_eq!(document_mime("data.json"), "application/json");
-        assert_eq!(document_mime("conf.yaml"), "application/yaml");
-        assert_eq!(document_mime("conf.yml"), "application/yaml");
-        assert_eq!(document_mime("conf.toml"), "application/toml");
-        assert_eq!(document_mime("data.xml"), "application/xml");
-        assert_eq!(document_mime("rows.csv"), "text/csv");
-        assert_eq!(document_mime("rows.tsv"), "text/tab-separated-values");
-        assert_eq!(document_mime("page.html"), "text/html");
-        assert_eq!(document_mime("style.css"), "text/css");
-        assert_eq!(document_mime("app.js"), "text/javascript");
-        assert_eq!(document_mime("app.ts"), "text/typescript");
-        assert_eq!(document_mime("app.py"), "text/x-python");
-        assert_eq!(document_mime("main.rs"), "text/x-rust");
-        assert_eq!(document_mime("run.sh"), "text/x-shellscript");
-        assert_eq!(document_mime("q.sql"), "application/sql");
-        assert_eq!(document_mime("fix.diff"), "text/x-diff");
-        // Anything else is plain text.
-        assert_eq!(document_mime("notes"), "text/plain");
-        assert_eq!(document_mime("archive.tar.gz"), "text/plain");
     }
 }

@@ -5,4 +5,4 @@
  * model can consume directly; video is not one (it is frames, optionally
  * with an audio track).
  */
-export type AttachmentKind = "image" | "audio" | "document";
+export type AttachmentKind = "image" | "audio" | "file";
