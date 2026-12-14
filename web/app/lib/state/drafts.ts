@@ -10,7 +10,7 @@ import type { Attachment } from '../types'
 import { blobUrl } from '../attachments'
 import { state } from './state'
 
-/** One attachment waiting to be sent: an image or a text document. The file,
+/** One attachment waiting to be sent: an image or any other file. The file,
  *  its local preview, and where its upload stands. An attachment the edited
  *  message already carries has no file. */
 export interface PendingAttachment {
@@ -18,7 +18,7 @@ export interface PendingAttachment {
   file?: File
   name: string
   /** Object URL of the file's bytes (an image, as a picture), or the stored
-   *  blob; a document has no picture and shows as a chip. */
+   *  blob; any other file has no picture and shows as a chip. */
   url: string
   status: 'uploading' | 'done' | 'failed'
   attachment?: Attachment
@@ -34,8 +34,8 @@ export interface Draft {
 interface Stored {
   text: string
   attachments?: { name: string; attachment: Attachment }[]
-  /** The name `attachments` had before documents; a draft from then still
-   *  comes back. */
+  /** The name `attachments` had when they were all images; a draft from
+   *  then still comes back. */
   images?: { name: string; attachment: Attachment }[]
 }
 

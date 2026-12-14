@@ -524,8 +524,8 @@ function settlePicks(): void {
 /**
  * Send a message on the main line. With no session open (the landing
  * state), start a new session first and send the text as its first prompt.
- * `attachments` name already-uploaded files the text places with `[Image #N]`
- * and `[Document #N]` anchors (empty text is allowed when there is one).
+ * `attachments` name already-uploaded files; the text places the images with
+ * `[Image #N]` anchors (empty text is allowed when there is an attachment).
  * `choice` is the composer's pick, taken before any head move. `to` is the
  * branch it goes to (the main line by default). Returns whether the prompt was
  * accepted.

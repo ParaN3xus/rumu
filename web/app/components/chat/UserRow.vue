@@ -10,9 +10,9 @@
 // before the message — the conversation, the files written since, or both
 // (RewindDialog).
 //
-// The message leads with its attachments, the way the web composer sends
-// them (`withLeadingAnchors`): images as thumbnails, documents as chips that
-// open the stored blob. The text below is what was typed. An anchor placed
+// The message leads with its attachments: images as thumbnails, any other
+// file as a chip that downloads the stored blob. The text below is what was
+// typed. An anchor placed
 // elsewhere by another client stays visible as text.
 //
 // A long text folds to FOLD_PX with a fading bottom edge and a toggle under it;
@@ -29,7 +29,7 @@ import { editTarget, toast } from '../../lib/state/ui'
 import Icon from '../ui/Icon.vue'
 import BranchSwitcher from './BranchSwitcher.vue'
 import ContextPills from './ContextPills.vue'
-import DocumentChip from './DocumentChip.vue'
+import FileChip from './FileChip.vue'
 import ImageThumb from './ImageThumb.vue'
 import MessageMenu from './MessageMenu.vue'
 import RewindDialog from './RewindDialog.vue'
@@ -40,7 +40,7 @@ const view = useBranchView()
 const content = computed(() => (props.node.body as Extract<Node['body'], { type: 'user' }>).content)
 const attachments = computed(() => content.value.attachments ?? [])
 const images = computed(() => attachments.value.filter((a) => kindOf(a) === 'image'))
-const documents = computed(() => attachments.value.filter((a) => kindOf(a) === 'document'))
+const files = computed(() => attachments.value.filter((a) => kindOf(a) === 'file'))
 const text = computed(() => typedText(content.value.text, attachments.value))
 /** Parsed once per mount: the row re-renders whenever the timeline is
  *  rebuilt (its `context` is a new list each time), its text does not change. */
@@ -127,11 +127,11 @@ const rewinding = ref(false)
             :tile="images.length > 1"
           />
         </div>
-        <div v-if="documents.length" class="flex flex-wrap items-end justify-end gap-1.5">
-          <DocumentChip
-            v-for="(a, i) in documents"
+        <div v-if="files.length" class="flex flex-wrap items-end justify-end gap-1.5">
+          <FileChip
+            v-for="(a, i) in files"
             :key="`${a.hash}:${i}`"
-            :name="a.name ?? t('chat.document.untitled')"
+            :name="a.name ?? t('chat.file.untitled')"
             :size="a.size"
             :href="blobUrl(a.hash)"
           />

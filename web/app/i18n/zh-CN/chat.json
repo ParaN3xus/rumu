@@ -56,12 +56,11 @@
     "stop": "停止",
     "steer": "引导",
     "send": "发送",
-    "attach": "添加图片和文档",
+    "attach": "添加附件",
     "retryUpload": "重试上传",
     "uploadFailed": "上传文件失败",
     "removeAttachment": "移除附件",
     "tooManyAttachments": "最多 {max} 个附件",
-    "notAttachable": "只能附加图片和文本文件",
     "tray": "附件"
   },
   "image": {
@@ -69,10 +68,10 @@
     "close": "关闭图片",
     "alt": "图片"
   },
-  "document": {
-    "open": "打开 {name}",
+  "file": {
+    "download": "下载 {name}",
     "chip": "{name} · {size}",
-    "untitled": "文档"
+    "untitled": "文件"
   },
   "drop": {
     "hint": "放开以添加附件"
@@ -161,7 +160,7 @@
     "label": "对话时间线",
     "emptyPrompt": "（空提问）",
     "images": "{count} 张图片",
-    "documents": "{count} 个文档",
+    "files": "{count} 个文件",
     "attachments": "{count} 个附件",
     "earlier": "正在加载更早的消息…",
     "later": "正在加载更新的消息…",

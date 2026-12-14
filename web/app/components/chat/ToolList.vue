@@ -29,7 +29,7 @@ import { taskStatusWord } from '../../lib/tasks'
 import { shortId } from '../../lib/util'
 import { toolIcon } from '../../lib/toolIcon'
 import { vEnter } from '../../lib/motion'
-import { blobUrl, kindOf } from '../../lib/attachments'
+import { kindOf } from '../../lib/attachments'
 import Icon from '../ui/Icon.vue'
 import Chip from '../ui/Chip.vue'
 import CardChip from './CardChip.vue'
@@ -39,7 +39,6 @@ import BashView from './BashView.vue'
 import FileDiff from './FileDiff.vue'
 import FileView from './FileView.vue'
 import ImageThumb from './ImageThumb.vue'
-import DocumentChip from './DocumentChip.vue'
 import JsonTree from './JsonTree.vue'
 import PluginView from '../plugins/PluginView.vue'
 import { useWorkView } from '../../lib/state/appearance'
@@ -80,11 +79,6 @@ function nameLabel(v: ToolRowView): string {
 /** A result's images: the ones a thumbnail fits. */
 function imagesOf(v: ToolRowView): Attachment[] {
   return v.attachments.filter((a) => kindOf(a) === 'image')
-}
-
-/** A result's documents: the ones a chip names. */
-function documentsOf(v: ToolRowView): Attachment[] {
-  return v.attachments.filter((a) => kindOf(a) === 'document')
 }
 
 /** The dedicated body an expanded row gets: a successful write/edit its
@@ -270,18 +264,6 @@ function statusClass(v: ToolRowView): string {
               :max-h="160"
               :max-w="240"
               :tile="imagesOf(v).length > 1"
-            />
-          </div>
-        </div>
-        <div v-if="documentsOf(v).length">
-          <div class="mb-1 text-micro font-semibold text-ink-3">{{ t('tools.detail.documents') }}</div>
-          <div class="flex flex-wrap items-start gap-2">
-            <DocumentChip
-              v-for="(a, i) in documentsOf(v)"
-              :key="`${a.hash}:${i}`"
-              :name="a.name ?? t('chat.document.untitled')"
-              :size="a.size"
-              :href="blobUrl(a.hash)"
             />
           </div>
         </div>

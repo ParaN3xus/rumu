@@ -56,12 +56,11 @@
     "stop": "Stop",
     "steer": "Steer",
     "send": "Send",
-    "attach": "Attach images and documents",
+    "attach": "Attach files",
     "retryUpload": "Retry upload",
     "uploadFailed": "Couldn't upload the file",
     "removeAttachment": "Remove attachment",
     "tooManyAttachments": "Too many attachments (at most {max})",
-    "notAttachable": "Only images and text documents can be attached",
     "tray": "Attachments"
   },
   "image": {
@@ -69,10 +68,10 @@
     "close": "Close image",
     "alt": "image"
   },
-  "document": {
-    "open": "Open {name}",
+  "file": {
+    "download": "Download {name}",
     "chip": "{name} · {size}",
-    "untitled": "document"
+    "untitled": "file"
   },
   "drop": {
     "hint": "Drop to attach"
@@ -161,7 +160,7 @@
     "label": "Conversation timeline",
     "emptyPrompt": "(empty prompt)",
     "images": "{count} image | {count} images",
-    "documents": "{count} document | {count} documents",
+    "files": "{count} file | {count} files",
     "attachments": "{count} attachment | {count} attachments",
     "earlier": "Loading earlier messages…",
     "later": "Loading later messages…",

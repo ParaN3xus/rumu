@@ -21,10 +21,10 @@
 //
 // Attachments attach three ways — paste, drop, the footer's paperclip key —
 // and upload the moment they arrive, into the tray above the writing: an
-// image as a thumbnail, a text document as a chip. A failed upload keeps its
+// image as a thumbnail, any other file as a chip. A failed upload keeps its
 // tile (the server's word arrived as a toast) until retried or removed. The
 // writing stays plain text: like the Claude and ChatGPT web apps, the sent
-// message leads with its attachments (`withLeadingAnchors`).
+// message leads with its images (`withLeadingAnchors`).
 //
 // On a phone the sheet folds to one line while you are elsewhere — a tap
 // on the transcript or the sidebar, not a scroll — and unfolds when touched
@@ -66,7 +66,7 @@ import {
 } from '../../lib/store'
 import type { PromptAttachment } from '../../lib/store'
 import type { Attachment, Content, Node as TreeNode } from '../../lib/types'
-import { kindOf, sniffFile, typedText, uploadBlob, withLeadingAnchors } from '../../lib/attachments'
+import { isImageFile, kindOf, typedText, uploadBlob, withLeadingAnchors } from '../../lib/attachments'
 import { composerFocus, editTarget as mainEdit, openLightbox, toast } from '../../lib/state/ui'
 import { askSide, openSide, quoteBlock } from '../../lib/state/side'
 import { enterBreaks } from '../../lib/util'
@@ -85,7 +85,7 @@ import Icon from '../ui/Icon.vue'
 import DecisionPanel from './DecisionPanel.vue'
 import CommandMenu from './CommandMenu.vue'
 import ContextMeter from './ContextMeter.vue'
-import DocumentChip from './DocumentChip.vue'
+import FileChip from './FileChip.vue'
 import ModelPicker from './ModelPicker.vue'
 import QuoteTray from './QuoteTray.vue'
 
@@ -199,26 +199,24 @@ async function run(item: PendingAttachment): Promise<void> {
   }
 }
 
-/** Take the files in, each as what its bytes say it is (`sniffFile`): an
- *  image or a text document; anything else is refused with a word. */
+/** Take the files in, whatever they are: the server tells an image from any
+ *  other file. One that opens like an image gets a local preview meanwhile. */
 async function attachFiles(list: FileList | File[]): Promise<void> {
-  const files = [...list]
   // The buffer they land in is the one open now, not after the reads.
   const into = current.value
-  const kinds = await Promise.all(files.map(sniffFile))
-  const take = files.flatMap((file, i) => (kinds[i] ? [{ file, kind: kinds[i] }] : []))
-  if (take.length < files.length) toast('error', t('chat.composer.notAttachable'))
-  const room = MAX_ATTACHMENTS - into.attachments.length
-  if (take.length > room) {
+  const room = Math.max(0, MAX_ATTACHMENTS - into.attachments.length)
+  if (list.length > room) {
     toast('error', t('chat.composer.tooManyAttachments', { max: MAX_ATTACHMENTS }))
   }
-  for (const { file, kind } of take.slice(0, Math.max(0, room))) {
+  const files = [...list].slice(0, room)
+  // What cannot be read here (a dropped folder) fails as an upload, in its tile.
+  const images = await Promise.all(files.map((file) => isImageFile(file).catch(() => false)))
+  for (const [i, file] of files.entries()) {
     const item = reactive<PendingAttachment>({
       id: nextAttachmentId(),
       file,
       name: file.name,
-      // a document has no picture; only an image gets a local preview
-      url: kind === 'image' ? URL.createObjectURL(file) : '',
+      url: images[i] ? URL.createObjectURL(file) : '',
       status: 'uploading',
       ctrl: new AbortController(),
     })
@@ -227,8 +225,8 @@ async function attachFiles(list: FileList | File[]): Promise<void> {
   }
 }
 
-/** Whether a tile shows as a picture: an image does, a document shows as a
- *  chip. Before the upload answers, only an image has a local preview. */
+/** Whether a tile shows as a picture: an image does, any other file shows as
+ *  a chip. Before the upload answers, only an image has a local preview. */
 function picture(item: PendingAttachment): boolean {
   if (item.attachment) return kindOf(item.attachment) === 'image'
   return !!item.url
@@ -687,9 +685,8 @@ const sendLabel = computed(() =>
             }"
           />
         </button>
-        <DocumentChip
+        <FileChip
           v-else
-          class="h-14"
           :class="{ 'opacity-60': item.status === 'uploading' }"
           :name="item.name"
           :size="sizeOf(item)"

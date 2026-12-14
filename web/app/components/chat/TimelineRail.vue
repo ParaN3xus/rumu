@@ -205,11 +205,9 @@ function labelOf(content: Content): string {
   const attachments = content.attachments ?? []
   if (text || !attachments.length) return text
   const images = attachments.filter((a) => kindOf(a) === 'image').length
-  const documents = attachments.filter((a) => kindOf(a) === 'document').length
-  if (images && documents) return t('chat.timeline.attachments', { count: attachments.length })
-  return images
-    ? t('chat.timeline.images', { count: images })
-    : t('chat.timeline.documents', { count: documents })
+  const files = attachments.length - images
+  if (images && files) return t('chat.timeline.attachments', { count: attachments.length })
+  return images ? t('chat.timeline.images', { count: images }) : t('chat.timeline.files', { count: files })
 }
 
 /** Only the last group can be the one streaming. */
