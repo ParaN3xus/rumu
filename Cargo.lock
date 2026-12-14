@@ -3872,6 +3872,7 @@ dependencies = [
  "axum",
  "futures-util",
  "gethostname",
+ "process-wrap",
  "reqwest",
  "rumu-blob",
  "rumu-cards",

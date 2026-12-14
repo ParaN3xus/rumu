@@ -4,6 +4,8 @@
 mod acp;
 mod auth;
 mod boot;
+#[cfg(unix)]
+mod login_env;
 mod remote;
 mod settings;
 mod window;
@@ -12,7 +14,7 @@ mod ws;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use anyhow::{Result, bail};
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
 /// glibc's malloc keeps what each tokio worker frees in that thread's arena,
@@ -32,8 +34,7 @@ static MALLOC_CONF: &[u8; 10] = b"narenas:8\0";
 /// The package version and the commit it was built from (build.rs).
 pub const VERSION: &str = env!("RUMU_VERSION");
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     let acp = match std::env::args().nth(1).as_deref() {
         None => false,
         Some("acp") => true,
@@ -41,9 +42,25 @@ async fn main() -> Result<()> {
             println!("rumu {VERSION}");
             return Ok(());
         }
+        #[cfg(unix)]
+        Some(login_env::PRINT_ARG) => return Ok(login_env::print()?),
         Some(other) => bail!("unknown command `{other}` (usage: rumu [acp | --version])"),
     };
+    // Before the runtime starts its threads: this sets environment variables.
+    #[cfg(unix)]
+    let login_env = login_env::import();
+    #[cfg(not(unix))]
+    let login_env = None;
+    tokio::runtime::Runtime::new()?.block_on(run(acp, login_env))
+}
+
+async fn run(acp: bool, login_env: Option<Result<String, String>>) -> Result<()> {
     init_tracing();
+    match login_env {
+        Some(Ok(line)) => info!("{line}"),
+        Some(Err(e)) => warn!("kept the service environment: {e}"),
+        None => {}
+    }
     let home = boot::home()?;
     if acp {
         return acp::run(&home).await;
