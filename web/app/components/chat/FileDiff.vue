@@ -138,6 +138,7 @@ const gutters = computed(() => {
 })
 
 function rowClass(row: Row): string {
+  if (row.kind === 'gap') return 'is-gap'
   return row.kind === 'line' ? (row.sign === '+' ? 'is-add' : row.sign === '-' ? 'is-del' : '') : ''
 }
 </script>
@@ -188,6 +189,8 @@ function rowClass(row: Row): string {
  * reaches across the whole scroll. (The clip bar stays outside that box:
  * sticky to the scrollport, it cannot move inside it.) */
 .fdiff {
+  /* A gap row asks for the scrollport's width (`100cqw`), not the content's. */
+  container-type: inline-size;
   --fdiff-num: 4ch;
   --fdiff-gutters: 2;
   max-height: 360px;
@@ -207,6 +210,12 @@ function rowClass(row: Row): string {
 .fdiff-row {
   display: flex;
   white-space: pre;
+}
+
+/* The ellipsis between hunks centers across what is on screen, so its row is
+ * the scrollport wide, not the longest line's. */
+.fdiff-row.is-gap {
+  width: 100cqw;
 }
 
 .fdiff-num {
@@ -254,7 +263,7 @@ function rowClass(row: Row): string {
   color: var(--danger);
 }
 
-/* the ellipsis between hunks: centered across the full row width */
+/* the ellipsis between hunks: centered across the row, which is the port wide */
 .fdiff-gap {
   flex: 1;
   color: var(--ink-3);
