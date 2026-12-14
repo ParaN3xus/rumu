@@ -150,16 +150,18 @@ function rowClass(row: Row): string {
     :class="{ 'is-clip': clip, 'is-clipped': clipped }"
     :style="{ '--fdiff-num': numWidth, '--fdiff-gutters': Number(gutters.old) + Number(gutters.new) }"
   >
-    <div v-for="(row, i) in shown" :key="i" class="fdiff-row" :class="rowClass(row)" :data-row="i">
-      <template v-if="row.kind === 'line'">
-        <span v-if="gutters.old" class="fdiff-num">{{ row.old ?? '' }}</span>
-        <span v-if="gutters.new" class="fdiff-num">{{ row.new ?? '' }}</span>
-        <span class="fdiff-sign">{{ row.sign === ' ' ? '' : row.sign }}</span>
-        <span class="fdiff-code" v-html="row.html"></span>
-        <span v-if="row.cut" class="fdiff-cut">{{ t('tools.diff.moreChars', { count: row.cut }) }}</span>
-      </template>
-      <span v-else-if="row.kind === 'gap'" class="fdiff-gap">⋯</span>
-      <span v-else class="fdiff-note">{{ row.text }}</span>
+    <div class="fdiff-rows">
+      <div v-for="(row, i) in shown" :key="i" class="fdiff-row" :class="rowClass(row)" :data-row="i">
+        <template v-if="row.kind === 'line'">
+          <span v-if="gutters.old" class="fdiff-num">{{ row.old ?? '' }}</span>
+          <span v-if="gutters.new" class="fdiff-num">{{ row.new ?? '' }}</span>
+          <span class="fdiff-sign">{{ row.sign === ' ' ? '' : row.sign }}</span>
+          <span class="fdiff-code" v-html="row.html"></span>
+          <span v-if="row.cut" class="fdiff-cut">{{ t('tools.diff.moreChars', { count: row.cut }) }}</span>
+        </template>
+        <span v-else-if="row.kind === 'gap'" class="fdiff-gap">⋯</span>
+        <span v-else class="fdiff-note">{{ row.text }}</span>
+      </div>
     </div>
     <div v-if="clipped" class="fdiff-clipbar">
       <button type="button" class="fdiff-unclip" @click="unclip()">
@@ -181,8 +183,10 @@ function rowClass(row: Row): string {
 <style scoped>
 /* The body of an expanded write/edit row, edge to edge under the row line:
  * the paper's own surface so the +/- tints (pine / danger, mixed over it)
- * read as rows of the file. Rows are as wide as their longest line and
- * scroll sideways together. */
+ * read as rows of the file. Rows scroll sideways together, each filling the
+ * longest line's width — not just the first screen — so a short row's tint
+ * reaches across the whole scroll. (The clip bar stays outside that box:
+ * sticky to the scrollport, it cannot move inside it.) */
 .fdiff {
   --fdiff-num: 4ch;
   --fdiff-gutters: 2;
@@ -195,10 +199,13 @@ function rowClass(row: Row): string {
   line-height: 1.55;
 }
 
-.fdiff-row {
-  display: flex;
+.fdiff-rows {
   width: max-content;
   min-width: 100%;
+}
+
+.fdiff-row {
+  display: flex;
   white-space: pre;
 }
 
